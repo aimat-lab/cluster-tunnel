@@ -221,3 +221,14 @@ def test_refs_finds_jobs_and_commits_and_omits_the_rest(tmp_path: Path, bash: st
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.split() == ["job:7", "job:8", "job:9", f"commit:{commit}"]
+
+
+def test_facts_read_the_code_of_a_given_repo(tmp_path: Path, bash: str, repo: Path) -> None:
+    workdir = tmp_path / "manager_work"
+    workdir.mkdir()
+    result = _run(
+        bash, tmp_path, "records.sh", "facts", "101", _posix_path(bash, repo), workdir=_posix_path(bash, workdir)
+    )
+    assert f"workdir={_posix_path(bash, workdir)}" in result.stdout
+    assert "branch=main" in result.stdout
+    assert "dirty=?? train.py" in result.stdout

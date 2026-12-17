@@ -308,6 +308,34 @@ out.
 ctun -t haicore run --project htfm --note "lr 1e-3 after commit:541b4cb, rerun of job:1695485" -- bash -c 'cd $REPO && ./submit.sh'
 ```
 
+### Records for jobs a workflow manager submits
+
+A workflow manager on the cluster (jobflow-remote, FireWorks, Snakemake, ...)
+calls `sbatch` itself, so its jobs get no record and show as Unassigned.
+`sbatch_recorder.py`, shipped next to `records.sh` in the package's `scripts/`,
+fixes that: behind a shim named `sbatch` on the manager's PATH, it runs the real
+`sbatch`, passes its output and exit code through unchanged, and stores a record
+for each job: the given project, no note, and the facts of `records.sh facts`.
+`--repo` names the git repo of the code, for a manager whose jobs run in a
+folder of their own. A record it cannot store costs a warning on stderr, never
+the submission. It needs `python3` (3.6+) and `bash` on the cluster.
+
+Set it up once per manager, only after the user's explicit yes to the project
+name. Copy `records.sh` and `sbatch_recorder.py` from the installed package's
+`cluster_tunnel/scripts/` into `~/.ctun/bin/` on the cluster (`ctun upload`),
+then write the shim into a folder only the manager has early on its PATH, such
+as its venv's `bin`:
+
+```sh
+#!/bin/sh
+exec python3 ~/.ctun/bin/sbatch_recorder.py --sbatch /usr/bin/sbatch \
+    --project dft/benchmark --repo /path/to/repo -- "$@"
+```
+
+Never put the shim in a folder every shell has on its PATH (`~/bin`): `ctun run`
+would then store each record twice and warn. Re-upload both scripts after
+updating ctun.
+
 ## `upload` / `download` — transfer files over the tunnel
 
 ```

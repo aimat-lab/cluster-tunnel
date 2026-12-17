@@ -17,7 +17,7 @@
 #                                  <since_minutes> minutes (0 = none) and those of
 #                                  the given jobs, one JSON document per line
 #   all                            print every record, one per line
-#   facts <job_id>                 print the facts of a just-submitted job (below)
+#   facts <job_id> [<repo>]        print the facts of a just-submitted job (below)
 #   refs <repo>... -- <reference>...
 #                                  print each note reference that exists (below)
 #
@@ -82,14 +82,14 @@ decode_to_temp() {
     echo "$tmp"
 }
 
-# facts <job_id>: `key=value` lines; a fact it cannot read is left out, so the
+# facts <job_id> [<repo>]: `key=value` lines; a fact it cannot read is left out, so the
 # caller records it as unknown:
 #
 #   slurm_cluster=<ClusterName from slurm.conf>
 #   job_name=<job name>
 #   submitted_ago=<seconds since Slurm took the job, by this host's clock>
 #   workdir=<the job's working directory>
-#   commit=<HEAD of the git repo in workdir>
+#   commit=<HEAD of the git repo in <repo>, by default in workdir>
 #   branch=<its branch, or HEAD when detached>
 #   pushed=yes|no            (HEAD is on a remote-tracking branch, as of the last fetch)
 #   dirty=<porcelain line>   (one per uncommitted file, the first 100)
@@ -98,7 +98,7 @@ decode_to_temp() {
 # The git facts describe the repo when this runs, after the submitting command
 # finished; that is submit time unless the command changed the repo after sbatch.
 facts() {
-    local job_id="$1" name submit workdir status total max_dirty=100
+    local job_id="$1" repo="${2:-}" name submit workdir status total max_dirty=100
     [ -n "$cluster" ] && echo "slurm_cluster=$cluster"
     # squeue first: a job submitted a moment ago is almost always still queued.
     name="$(squeue -h -j "$job_id" -o '%j' 2>/dev/null | head -n 1)"
@@ -115,20 +115,22 @@ facts() {
     if [ -n "$submit" ] && submit="$(date -d "$submit" +%s 2>/dev/null)"; then
         echo "submitted_ago=$(( $(date +%s) - submit ))"
     fi
-    [ -n "$workdir" ] || return 0
-    echo "workdir=$workdir"
+    [ -n "$workdir" ] && echo "workdir=$workdir"
+    # A workflow manager's job runs in a folder of its own, outside the code's repo.
+    repo="${repo:-$workdir}"
+    [ -n "$repo" ] || return 0
 
-    git -C "$workdir" rev-parse --git-dir >/dev/null 2>&1 || return 0
-    echo "commit=$(git -C "$workdir" rev-parse HEAD)"
-    echo "branch=$(git -C "$workdir" rev-parse --abbrev-ref HEAD)"
-    if [ -n "$(git -C "$workdir" branch -r --contains HEAD 2>/dev/null)" ]; then
+    git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || return 0
+    echo "commit=$(git -C "$repo" rev-parse HEAD)"
+    echo "branch=$(git -C "$repo" rev-parse --abbrev-ref HEAD)"
+    if [ -n "$(git -C "$repo" branch -r --contains HEAD 2>/dev/null)" ]; then
         echo "pushed=yes"
     else
         echo "pushed=no"
     fi
     # The record travels as a command-line argument, so a repo with thousands of
     # changed files must not make it too long to store.
-    status="$(git -C "$workdir" status --porcelain 2>/dev/null)"
+    status="$(git -C "$repo" status --porcelain 2>/dev/null)"
     [ -n "$status" ] || return 0
     printf '%s\n' "$status" | head -n "$max_dirty" | sed 's/^/dirty=/'
     total="$(printf '%s\n' "$status" | wc -l)"
@@ -245,7 +247,7 @@ case "$command" in
         done
         ;;
     facts)
-        facts "${1:?job id required}"
+        facts "${1:?job id required}" "${2:-}"
         ;;
     refs)
         refs "$@"
@@ -253,7 +255,7 @@ case "$command" in
     *)
         echo "usage: records.sh write <job_id> <base64> | update (<job_id> <version> <base64>)..." \
              "| list <since_minutes> [job_id...] | all" \
-             "| facts <job_id> | refs <repo>... -- <reference>..." >&2
+             "| facts <job_id> [<repo>] | refs <repo>... -- <reference>..." >&2
         exit 2
         ;;
 esac

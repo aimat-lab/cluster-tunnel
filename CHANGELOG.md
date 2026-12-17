@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Records for jobs a workflow manager submits.** `scripts/sbatch_recorder.py`
+  wraps the cluster's `sbatch` for a manager such as jobflow-remote and stores a
+  job record, with a project, for each job it submits; see the reference's
+  "Records for jobs a workflow manager submits". `records.sh facts` takes an
+  optional repo to read the git facts from, in place of the job's working
+  directory.
+
 ## [0.9.0] - 2026-10-22
 
 ### Added
