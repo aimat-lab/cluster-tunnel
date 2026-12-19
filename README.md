@@ -64,8 +64,8 @@ policy allow; when it eventually drops, `run` fails with a clear message and you
 ## 📋 Requirements
 
 - **Linux or macOS** with an **OpenSSH client** (`ssh`) — version 7.x+.
-- **Windows 10/11 (experimental):** WSL 2 with a Linux distro that has `ssh`,
-  `rsync` and `python3` ≥ 3.10 — see [Windows](#-windows-experimental).
+- **Windows 10/11 (experimental):** WSL 2 with a Linux distro that has `ctun`, `ssh`
+  and `rsync` — see [Windows](#-windows-experimental).
 - **Python ≥ 3.10**.
 - For the optional pop-up login dialog (`login --interactive`): a graphical display and
   a working **Tk** (provided by your system Python's `tkinter`).
@@ -102,29 +102,28 @@ $ uv run pytest         # run the test suite
 ## 🪟 Windows (experimental)
 
 No Windows build of OpenSSH can share one login across commands (ControlMaster),
-so on Windows `ctun` runs `ssh` and `rsync` inside **WSL 2**. Only the
-connection lives there: install `ctun` on Windows as above, and your editor,
-your agent and every `ctun` command stay on Windows.
+so on Windows `ctun` runs in **WSL 2**, with its config and its tunnels. The `ctun`
+you install on Windows only hands each command to the one in WSL. PowerShell, Git
+Bash, your editor and a WSL terminal all use the same config and the same logins.
 
 **Setup**
 
-1. Install WSL 2 with a distro (`wsl --install` in an administrator PowerShell)
-   and make sure it has the tools: `sudo apt install openssh-client rsync python3`
-   (Ubuntu ships them).
-2. Keep your SSH setup inside WSL. ssh there reads WSL's `~/.ssh/config` and
-   keys, not the Windows ones. Copy keys into WSL's `~/.ssh` and `chmod 600`
-   them: keys on the Windows drive (`/mnt/c/...`) fail OpenSSH's permission check.
-3. `ctun -t <cluster> login` checks WSL first and names the distro it uses.
+1. Install WSL 2 with a distro: `wsl --install` in an administrator PowerShell.
+2. Inside WSL, install `ctun` as above, and the tools if they are missing:
+   `sudo apt install openssh-client rsync` (Ubuntu ships them).
+3. On Windows, install `ctun` as above too.
+4. Keep your SSH setup inside WSL: ssh reads `~/.ssh` there, not the Windows one.
+   Copy keys into it and `chmod 600` them: keys on the Windows drive (`/mnt/c/...`)
+   fail OpenSSH's permission check.
 
-**Config on Windows**
+`ctun` uses WSL's default distro. To pick another, set it once:
+`setx CTUN_WSL_DISTRO <distro>`.
 
-- `identity_file`, `socket_dir` and `ssh_config` are **paths inside WSL**
-  (`~/.ssh/id_ed25519`, not `C:\Users\...`); `ctun config --validate` flags
-  Windows-style ones.
-- `ssh_config` (under `defaults`, or per cluster) points ssh at another config
-  file, e.g. your Windows one: `/mnt/c/Users/<you>/.ssh/config`. Use an
-  absolute path; ssh does not expand `~` there.
-- `wsl_distro` (under `defaults`) picks a distro other than WSL's default.
+**Coming from 0.10 or older**, where the config lived on Windows: run
+`ctun wsl-setup` once. It moves the config, budget scripts and sessions into WSL,
+and live tunnels stay up. A config that is already in WSL is replaced, but kept
+beside it. If `~/.local/bin/ctun` in WSL is a link to the Windows `ctun`, remove it
+before step 2.
 
 `upload` and `download` accept Windows paths (`C:\data\`, `.\results`) and WSL
 paths (`/home/you/data`) on the local side; a trailing slash keeps its rsync
@@ -141,8 +140,7 @@ meaning.
   batch scripts LF, e.g. with `*.sh text eol=lf` in `.gitattributes`.
 - There is no logout hook on Windows: a reboot ends the tunnel, and the next
   `login` starts a fresh session.
-- Tested against local SSH servers, not yet against a real OTP cluster from
-  Windows.
+- The Python API (`cluster_tunnel.api`) is not forwarded: use it inside WSL.
 
 ---
 
@@ -366,6 +364,7 @@ reserved for ctun's pre-flight failures:
 | `12` | `budget_guard_error` | A guarded command was blocked because the budget could not be verified (fail-closed). |
 | `13` | `note_reference_invalid` | `run --note` names a `job:<id>` the cluster does not know; nothing ran. (`jobs edit --note` also for a `commit:<hash>`; nothing was saved.) |
 | `14` | `host_key_mismatch` | `hostkey --pin`: the server presents another key than the one expected; nothing was pinned. |
+| `15` | `wsl_setup_needed` | Windows only: WSL or the `ctun` in WSL is missing, or the config is still on Windows. The message names the fix. |
 | *N* | — | The remote command's **own** exit code (0–255), propagated unchanged. |
 | `2` | — | Usage error (e.g. no command after `--`). |
 
@@ -454,7 +453,6 @@ defaults:
   server_alive_interval: 60       # keepalive seconds; fights idle disconnects
   server_alive_count_max: 10      # missed keepalives before giving up: rides out ~10 min outages
   # ssh_config: ~/.ssh/config_hpc # optional: alternative ssh config file (ssh -F); also per cluster
-  # wsl_distro: Ubuntu            # Windows only: WSL distro that runs ssh (default distro if unset)
   terminal: auto                  # reserved for future use
 
 # Optional preamble surfaced in `ctun info` (e.g. guidance for an agent).
@@ -649,14 +647,12 @@ are the public interface and follow semantic versioning.
 | `~/.config/cluster-tunnel/config.yaml` | Your configuration. |
 | `~/.config/cluster-tunnel/config.yaml.bak` | The config as it was before the last `ctun config --migrate` or `ctun hostkey --pin`. |
 | `~/.config/cluster-tunnel/budget/<cluster>.sh` | Per-cluster budget scripts. |
-| `~/.config/cluster-tunnel/known_hosts` | Host keys pinned with `ctun hostkey --pin`, next to the config in use (on Windows, inside WSL). |
+| `~/.config/cluster-tunnel/known_hosts` | Host keys pinned with `ctun hostkey --pin`, next to the config in use. |
 | `~/.cache/cluster-tunnel/sockets/<cluster>` | SSH control sockets (the live tunnels). |
 | `~/.cache/cluster-tunnel/sessions/<cluster>.json` | Internal session state (start time, limit). |
 
-On Windows, the config lives in `%LOCALAPPDATA%\cluster-tunnel`, the cache in its
-`Cache` subfolder, and the control sockets inside WSL, at `~/.cache/cluster-tunnel/sockets/` there.
-Installs from 0.5.0 keep using `%LOCALAPPDATA%\jonas\cluster-tunnel` until the new
-folder exists; move the folder to switch over.
+On Windows, these are paths inside WSL; from Windows, open them under
+`\\wsl.localhost\<distro>\home\<you>\`.
 
 ---
 

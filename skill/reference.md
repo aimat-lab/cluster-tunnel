@@ -484,13 +484,13 @@ scraping the rendered tables/panels.
 | `No display for the login dialog` | No GUI available for the popup. | Ask the user to run plain `ctun -t <cluster> login` in a terminal. |
 | `hostkey`: `DIFFERENT from the pinned key`, or login: `Host key verification failed` | The server presents another key than the pinned one: re-keyed, or someone in between. | Stop. Tell the user; only they re-pin, after checking the published fingerprint. |
 | `hostkey --pin --expect`: exit 14, `host_key_mismatch` | The server presents another key than the published fingerprint. | Stop. Tell the user; don't pin it some other way. |
-| `WSL is not installed` / `WSL distro '…' lacks …` | Windows only: WSL can't carry the tunnel yet. | Show the user the message; they fix WSL. Don't work around it. |
+| exit 15, `wsl_setup_needed` | Windows only: WSL or the `ctun` in WSL is missing, or the config is still on Windows. | Show the user the message; they run the command it names. Don't work around it. |
 | `note`: `… single-string description, which can't take notes` | The config predates note lists. | Tell the user; `ctun config --migrate` converts it, and that's their call. |
 
 ## Windows (experimental)
 
-On Windows, `ctun` runs `ssh` and `rsync` inside WSL 2; every command works the
-same. Differences that matter to you:
+On Windows, `ctun` runs inside WSL 2, with one config for both sides; every command
+works the same. Differences that matter to you:
 
 - **Git Bash rewrites `/paths`.** Arguments starting with `/` become Windows
   paths before `ctun` sees them (`/scratch/x` → `C:/Program Files/Git/scratch/x`),
@@ -502,5 +502,5 @@ same. Differences that matter to you:
 - **Local paths** for `upload`/`download` may be Windows paths (`C:\data\`,
   `.\out`) or WSL paths (`/home/<user>/data`); trailing slashes keep their rsync
   meaning.
-- `identity_file`, `socket_dir` and `ssh_config` in the config are paths
-  inside WSL; `wsl_distro` (under `defaults`) picks the distro.
+- The config and every path in it are inside WSL; `ctun config --path` prints the WSL
+  path. The variable `CTUN_WSL_DISTRO` picks a distro other than the default one.

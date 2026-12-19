@@ -9,6 +9,16 @@ from cluster_tunnel.cli.errors import fail
 _CTX = {"ignore_unknown_options": True}
 
 
+def _local_path(path: str) -> str:
+    """``path`` for rsync, which runs on this side of WSL."""
+    from cluster_tunnel import windows_host
+
+    try:
+        return windows_host.local_path(path)
+    except FileNotFoundError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
 class TransferCommandsMixin:
     """Mixin providing the `upload` and `download` commands."""
 
@@ -47,7 +57,7 @@ class TransferCommandsMixin:
         contents, `dir` copies the directory). Extra rsync flags may follow `--`,
         e.g. `upload ./data data -- --exclude='*.tmp' -z`.
         """
-        self._transfer("upload", src, dest, dry_run, rsync_args)
+        self._transfer("upload", _local_path(src), dest, dry_run, rsync_args)
 
     @click.command("download", context_settings=_CTX)
     @click.pass_obj
@@ -63,4 +73,4 @@ class TransferCommandsMixin:
         Trailing slashes follow rsync semantics. Extra rsync flags may follow
         `--`, e.g. `download results out -- --info=progress2`.
         """
-        self._transfer("download", src, dest, dry_run, rsync_args)
+        self._transfer("download", src, _local_path(dest), dry_run, rsync_args)

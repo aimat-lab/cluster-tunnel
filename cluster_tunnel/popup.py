@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from importlib import resources
 from typing import Optional
 
-from cluster_tunnel import ssh, wsl
+from cluster_tunnel import ssh, windows_host, wsl
 from cluster_tunnel.ssh import ConnSpec
 
 # Renders a throwaway window; exits 0 only if this interpreter's Tk works here.
@@ -176,6 +176,8 @@ def _candidate_pythons() -> list[str]:
     # Microsoft Store stub; the running interpreter ships a working Tk there.
     if sys.platform == "win32":
         cands: tuple[Optional[str], ...] = (sys.executable,)
+    elif windows_host.python():
+        cands = (windows_host.python(),)
     else:
         cands = ("/usr/bin/python3", shutil.which("python3"), sys.executable)
     out: list[str] = []
@@ -204,9 +206,13 @@ def gui_available() -> bool:
     X11/Wayland sessions advertise their display in the environment; Windows has
     no such variable, as Tk draws on the desktop directly.
     """
-    if sys.platform != "win32" and not (
-        os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
-    ):
+    has_display = (
+        sys.platform == "win32"
+        or windows_host.python()
+        or os.environ.get("DISPLAY")
+        or os.environ.get("WAYLAND_DISPLAY")
+    )
+    if not has_display:
         return False
     return _dialog_python() is not None
 

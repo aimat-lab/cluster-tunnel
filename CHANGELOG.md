@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **On Windows, `ctun` runs completely inside WSL**, with one config for Windows and
+  WSL. The Windows `ctun` only hands each command over, so `ctun` must be installed in
+  WSL too. Run `ctun wsl-setup` once to move the config, budget scripts and sessions;
+  until then every command stops with the new exit code 15
+  (`ctun-error: wsl_setup_needed`). Live tunnels stay up. `status` with four clusters
+  takes about 0.6 s instead of 1.1 s.
+- `CTUN_WSL_DISTRO` picks the WSL distro. `wsl_distro` in the config only applies to the
+  Python API on Windows.
+
 ## [0.10.0] - 2026-11-12
 
 ### Added
