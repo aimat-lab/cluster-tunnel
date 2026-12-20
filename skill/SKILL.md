@@ -12,6 +12,8 @@ description: >-
   approval), and HPC etiquette (never run compute on login nodes; always go
   through Slurm).
 allowed-tools: Bash(ctun *), Bash(uv run ctun *)
+metadata:
+  version: "1.0.0"
 ---
 
 # Working on HPC clusters with `ctun`

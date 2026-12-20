@@ -30,7 +30,9 @@ with the extension:
 - `login --credentials-stdin`, `login --interactive`, `logout`, `run --`,
   `config --path` and `--version`;
 - the login bridge (`login_bridge.py`): the `CTUN_LOGIN_BRIDGE` variable and its
-  request and reply lines.
+  request and reply lines;
+- `metadata.version` in `skill/SKILL.md`: the extension compares it with the
+  installed skill and offers the update.
 
 ## Repository layout
 
@@ -122,9 +124,13 @@ the Rich-formatted help. One file per command domain:
   it is never shipped from here).
   This is meant to be installed/copied elsewhere (e.g. `~/.claude/skills/`); if
   you have it installed globally, re-sync the installed copy after editing here.
+  **Every change under `skill/` bumps `metadata.version` in `skill/SKILL.md`**, once
+  per release: without it, nobody sees that their installed copy is outdated. CI
+  compares it with `main`.
 - `systemd/` — a systemd **user** service that runs `ctun logout` on shutdown/logout.
 - `tests/` — the pytest suite.
-- `.github/workflows/ci.yml` — CI: the test suite on Ubuntu and Windows.
+- `.github/workflows/ci.yml` — CI: the test suite on Ubuntu and Windows, and the
+  skill version check on pull requests.
 
 ## Development
 

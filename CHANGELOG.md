@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `status --json` says what a login asks for: `login` holds `requires_otp`,
   `requires_password`, `budget_unit` and `session_limit`.
 
+- The skill has a version, `metadata.version` in `skill/SKILL.md`, so an installed copy
+  can be recognised as outdated.
+
 ### Changed
 
 - **On Windows, `ctun` runs completely inside WSL**, with one config for Windows and

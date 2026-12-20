@@ -24,3 +24,19 @@ jobs:
         run: uv sync --extra dev
       - name: Test
         run: uv run pytest -q
+
+  skill-version:
+    name: skill version
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # main, to compare with
+      - name: A changed skill has a new version
+        run: |
+          version_at() { git show "$1:skill/SKILL.md" | sed -n 's/^  version: *//p'; }
+          if ! git diff --quiet origin/main...HEAD -- skill && [ "$(version_at origin/main)" = "$(version_at HEAD)" ]; then
+            echo "::error file=skill/SKILL.md::skill/ changed: bump metadata.version in skill/SKILL.md"
+            exit 1
+          fi
