@@ -49,7 +49,7 @@ def records_sh(*args):
     result = subprocess.run(
         ["bash", RECORDS_SCRIPT] + list(args),
         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        universal_newlines=True, timeout=RECORDS_TIMEOUT,
+        encoding="utf-8", errors="replace", timeout=RECORDS_TIMEOUT,
     )
     if result.returncode != 0:
         raise RuntimeError(result.stderr.strip() or "records.sh exited with {}".format(result.returncode))
@@ -114,13 +114,13 @@ def store_record(job_id, project, repo, command):
 
 def main(argv):
     args = parse_args(argv)
-    submitted = subprocess.run(
-        [args.sbatch] + args.sbatch_args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True
-    )
-    sys.stdout.write(submitted.stdout)
-    sys.stderr.write(submitted.stderr)
+    submitted = subprocess.run([args.sbatch] + args.sbatch_args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    # As bytes: no locale can change or reject them.
+    sys.stdout.buffer.write(submitted.stdout)
+    sys.stderr.buffer.write(submitted.stderr)
     sys.stdout.flush()
-    for job_id in SUBMITTED.findall(submitted.stdout):
+    sys.stderr.flush()
+    for job_id in SUBMITTED.findall(submitted.stdout.decode("utf-8", errors="replace")):
         try:
             store_record(job_id, args.project, args.repo, ["sbatch"] + args.sbatch_args)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
