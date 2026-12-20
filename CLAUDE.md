@@ -84,7 +84,8 @@ with the extension:
   (used by the `jobs` command).
 - `scripts/` — bundled universal probes shipped over the tunnel via `bash -s`
   (`jobs.sh` — squeue/sacct job overview; `records.sh` — job records, their
-  facts and note references).
+  facts and note references; `sbatch_recorder.py` — an `sbatch` wrapper, run on
+  the cluster, that stores a record for each job a workflow manager submits).
 - `transfer.py` — file transfer (rsync) over the live tunnel.
 - `cmdlog.py` — per-cluster log of commands sent (never their output).
 - `paths.py` — XDG config/cache locations.

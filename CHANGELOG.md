@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Records for jobs a workflow manager submits.** `scripts/sbatch_recorder.py`
+  wraps the cluster's `sbatch` for a manager such as jobflow-remote and stores a
+  job record, with a project, for each job it submits; see the reference's
+  "Records for jobs a workflow manager submits". `records.sh facts` takes an
+  optional repo to read the git facts from, in place of the job's working
+  directory.
 - `status --json` says what a login asks for: `login` holds `requires_otp`,
   `requires_password`, `budget_unit` and `session_limit`.
 
