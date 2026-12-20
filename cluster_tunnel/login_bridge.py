@@ -18,6 +18,8 @@ import threading
 from dataclasses import dataclass
 from typing import Optional
 
+from cluster_tunnel import windows_host
+
 BRIDGE_VARIABLE = "CTUN_LOGIN_BRIDGE"
 
 #: The outcomes a front end may reply with; any other reply declines the login.
@@ -79,6 +81,8 @@ def _exchange(address: str, request: bytes, timeout: float) -> bytes:
     """Send ``request`` to the front end and return its reply line; ``TimeoutError`` after ``timeout`` seconds."""
     if sys.platform == "win32":
         return _exchange_pipe(address, request, timeout)
+    if address.startswith(windows_host.PIPE_PREFIX):
+        return windows_host.exchange_over_pipe(address, request, timeout)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
         sock.settimeout(timeout)
         sock.connect(address)

@@ -27,7 +27,7 @@ dev = [
 ]
 
 [project.scripts]
-ctun = "cluster_tunnel.cli:main"
+ctun = "cluster_tunnel.entry:main"
 
 [tool.setuptools.packages.find]
 include = ["cluster_tunnel", "cluster_tunnel.*"]
