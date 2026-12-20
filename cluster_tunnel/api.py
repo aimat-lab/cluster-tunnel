@@ -137,6 +137,8 @@ class ClusterStatus:
     limit: Optional[float]
     unit: Optional[str]
     commands: dict  # {"count": int, "last_epoch": int | None}, from the command log
+    #: What a login asks for: ``requires_otp``, ``requires_password``, ``budget_unit`` and ``session_limit``.
+    login: dict
     used: Optional[float] = None
     used_error: Optional[str] = None
 
@@ -406,6 +408,12 @@ def status(
             limit=limit,
             unit=unit,
             commands=cmdlog.summary(name),
+            login={
+                "requires_otp": entry.requires_otp,
+                "requires_password": entry.requires_password,
+                "budget_unit": entry.budget.unit if entry.budget else "units",
+                "session_limit": entry.budget.session_limit if entry.budget else None,
+            },
             used=used,
             used_error=used_error,
         )

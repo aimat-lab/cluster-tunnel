@@ -391,6 +391,12 @@ def test_status_json_of_a_targeted_live_guarded_cluster(tmp_path: Path, monkeypa
         "limit": 10.0,
         "unit": "jobh",
         "commands": cmdlog.summary("c"),
+        "login": {
+            "requires_otp": False,
+            "requires_password": True,
+            "budget_unit": "jobh",
+            "session_limit": 3.0,
+        },
         "used": 4.5,
         "used_error": None,
     }
