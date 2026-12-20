@@ -29,9 +29,10 @@ from __future__ import annotations
 import re
 import shutil
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Callable, Optional, Sequence, Union
+from typing import Callable, Optional, Sequence, TypeVar, Union
 
 import yaml
 
@@ -90,6 +91,9 @@ __all__ = [
 ]
 
 PathLike = Union[str, Path]
+
+#: What one cluster answers: a :class:`ClusterStatus`, a :class:`ClusterJobs`, ...
+_Answer = TypeVar("_Answer")
 
 #: The finished-job window :func:`jobs` uses unless told otherwise (``ctun jobs``: 24h).
 DEFAULT_SINCE_MINUTES = 24 * 60
@@ -373,8 +377,8 @@ def status(
     only, never as a side effect of the overview.
     """
     config, path = _load(config, config_path)
-    rows: list[ClusterStatus] = []
-    for name in _names(config, cluster):
+
+    def status_of(name: str) -> ClusterStatus:
         entry = config.clusters[name]
         spec = ssh.conn_spec(config, name)
         live = ssh.is_live(spec)
@@ -394,20 +398,19 @@ def status(
             except Exception as exc:  # noqa: BLE001 — reported in the row, not raised
                 used_error = str(exc)
 
-        rows.append(
-            ClusterStatus(
-                cluster=name,
-                target=spec.target,
-                live=live,
-                session=sess,
-                limit=limit,
-                unit=unit,
-                commands=cmdlog.summary(name),
-                used=used,
-                used_error=used_error,
-            )
+        return ClusterStatus(
+            cluster=name,
+            target=spec.target,
+            live=live,
+            session=sess,
+            limit=limit,
+            unit=unit,
+            commands=cmdlog.summary(name),
+            used=used,
+            used_error=used_error,
         )
-    return rows
+
+    return _at_once(status_of, _names(config, cluster))
 
 
 def login(
@@ -1065,8 +1068,8 @@ def jobs(
     the window, in ``records``; a failure to read them goes in ``records_error``.
     """
     config, _ = _load(config, config_path)
-    results: list[ClusterJobs] = []
-    for name in _names(config, cluster):
+
+    def jobs_of(name: str) -> ClusterJobs:
         entry = config.clusters[name]
         spec = ssh.conn_spec(config, name)
         item = ClusterJobs(name, ssh.is_live(spec))
@@ -1084,8 +1087,9 @@ def jobs(
                 item.records = {record.job_id: record for record in found}
             except RuntimeError as exc:
                 item.records_error = str(exc)
-        results.append(item)
-    return results
+        return item
+
+    return _at_once(jobs_of, _names(config, cluster))
 
 
 def edit_job(
@@ -1217,15 +1221,17 @@ def projects(
     keeps no records is skipped; a failure to read the records goes in ``error``.
     """
     config, _ = _load(config, config_path)
-    results: list[ClusterProjects] = []
-    for spec, item in _record_clusters(config, cluster, ClusterProjects):
+
+    def projects_of(name: str) -> ClusterProjects:
+        spec, item = _record_cluster(config, name, ClusterProjects)
         if spec is not None:
             try:
                 item.projects = records_mod.projects(records_mod.list_all(spec))
             except RuntimeError as exc:
                 item.error = str(exc)
-        results.append(item)
-    return results
+        return item
+
+    return _at_once(projects_of, _names(config, cluster))
 
 
 def rename_project(
@@ -1257,7 +1263,8 @@ def rename_project(
         raise ValueError('the new project name is empty; to clear a project, use `jobs edit --project ""`')
     config, _ = _load(config, config_path)
     results: list[ProjectRename] = []
-    for spec, item in _record_clusters(config, cluster, ProjectRename):
+    for name in _names(config, cluster):
+        spec, item = _record_cluster(config, name, ProjectRename)
         if spec is not None:
             try:
                 found = records_mod.list_all_stored(spec)
@@ -1303,14 +1310,19 @@ def _renamed(found: list[records_mod.Stored], old: str, new: str) -> list[tuple[
     return changed
 
 
-def _record_clusters(config: Config, cluster: Optional[str], result_type: type):
-    """``(spec, result)`` per cluster asked for; ``spec`` is ``None`` unless the cluster is live and keeps records."""
-    for name in _names(config, cluster):
-        spec = ssh.conn_spec(config, name)
-        keeps_records = config.clusters[name].job_records
-        # A cluster without records is skipped, so its tunnel needn't be checked.
-        item = result_type(name, ssh.is_live(spec) if keeps_records else None, keeps_records)
-        yield (spec if item.live else None), item
+def _at_once(query: Callable[[str], _Answer], names: list[str]) -> list[_Answer]:
+    """``query(name)`` for every cluster in ``names``, all at the same time; the answers in the order of ``names``."""
+    with ThreadPoolExecutor(max_workers=max(len(names), 1)) as pool:
+        return list(pool.map(query, names))
+
+
+def _record_cluster(config: Config, name: str, result_type: type[_Answer]) -> tuple[Optional[ConnSpec], _Answer]:
+    """``(spec, result)`` of cluster ``name``; ``spec`` is ``None`` unless the cluster is live and keeps records."""
+    spec = ssh.conn_spec(config, name)
+    keeps_records = config.clusters[name].job_records
+    # A cluster without records is skipped, so its tunnel needn't be checked.
+    live = ssh.is_live(spec) if keeps_records else None
+    return (spec if live else None), result_type(name, live, keeps_records)
 
 
 def _path_arg(config_path: Optional[PathLike]) -> Optional[str]:

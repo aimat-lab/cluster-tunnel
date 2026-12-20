@@ -67,14 +67,14 @@ fi
 # -X: one row per job (no steps). End is put first so the read below matches;
 # End="Unknown"/"None" means the job has not finished (still running/pending) —
 # squeue already covered it, so skip. Keep only jobs that actually ended at or
-# after the window start.
-sacct -u "$user" -X -n -P -S "$since_iso" \
+# after the window start: ISO times in one time zone sort as text, which saves
+# starting `date` once per job.
+SLURM_TIME_FORMAT=standard sacct -u "$user" -X -n -P -S "$since_iso" \
       -o End,JobIDRaw,State,Elapsed,Timelimit,Partition,NNodes,Start,JobName 2>/dev/null |
 while IFS='|' read -r end jobid state elapsed timelimit partition nodes start name; do
     [ -n "$jobid" ] || continue
     case "$end" in ''|Unknown|None) continue ;; esac
-    end_epoch="$(date -d "$end" +%s 2>/dev/null)" || continue
-    [ -n "$end_epoch" ] && [ "$end_epoch" -ge "$since_epoch" ] || continue
+    [[ "$end" < "$since_iso" ]] && continue
     printf 'done|%s|%s|%s|%s|%s|%s|%s|%s\n' \
         "$jobid" "$state" "$elapsed" "$timelimit" "$partition" "$nodes" "$start" "$name"
 done

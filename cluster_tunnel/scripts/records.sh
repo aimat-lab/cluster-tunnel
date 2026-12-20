@@ -61,10 +61,10 @@ version_of() {
     printf '%s' "$content" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d ' ' -f 1
 }
 
-print_record() {
-    # Records are one line of JSON; make sure each ends its own line.
-    cat "$1"
-    [ -n "$(tail -c 1 "$1")" ] && echo
+# Prints the record files named on stdin, each once and ending its own line. One
+# `grep` prints them all: a program per file takes seconds for a thousand records.
+print_records() {
+    awk '!seen[$0]++' | tr '\n' '\0' | xargs -0 grep -ah '' /dev/null
     return 0
 }
 
@@ -224,25 +224,21 @@ case "$command" in
         since_min="${1:-0}"
         shift || true
         [ -d "$dir" ] || exit 0
-        printed=" "
-        if [ "$since_min" -gt 0 ] 2>/dev/null; then
-            while IFS= read -r file; do
-                print_record "$file"
-                printed="$printed$(basename "$file" .json) "
-            done < <(find "$dir" -maxdepth 1 -name '*.json' -mmin "-$since_min" 2>/dev/null)
-        fi
-        for job_id in "$@"; do
-            is_job_id "$job_id" || continue
-            case "$printed" in *" $job_id "*) continue ;; esac
-            if [ -f "$dir/$job_id.json" ]; then print_record "$dir/$job_id.json"; fi
-        done
+        {
+            if [ "$since_min" -gt 0 ] 2>/dev/null; then
+                find "$dir" -maxdepth 1 -name '*.json' -mmin "-$since_min" 2>/dev/null
+            fi
+            for job_id in "$@"; do
+                if is_job_id "$job_id" && [ -f "$dir/$job_id.json" ]; then echo "$dir/$job_id.json"; fi
+            done
+        } | print_records
         ;;
     all)
         need_store
         [ -d "$dir" ] || exit 0
         for file in "$dir"/*.json; do
-            if [ -f "$file" ]; then print_record "$file"; fi
-        done
+            if [ -f "$file" ]; then echo "$file"; fi
+        done | print_records
         ;;
     facts)
         facts "${1:?job id required}"
