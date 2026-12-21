@@ -5,6 +5,38 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-12-21
+
+### Added
+
+- **Records for jobs a workflow manager submits.** `scripts/sbatch_recorder.py`
+  wraps the cluster's `sbatch` for a manager such as jobflow-remote and stores a
+  job record, with a project, for each job it submits; see the reference's
+  "Records for jobs a workflow manager submits". `records.sh facts` takes an
+  optional repo to read the git facts from, in place of the job's working
+  directory. It also reads the job from `sbatch --parsable` (just the ID), and
+  leaves a job that `-M` sent to another cluster without a record.
+- `status --json` says what a login asks for: `login` holds `requires_otp`,
+  `requires_password`, `budget_unit` and `session_limit`.
+- The skill has a version, `metadata.version` in `skill/SKILL.md`, so an installed copy
+  can be recognised as outdated.
+
+### Changed
+
+- **On Windows, `ctun` runs completely inside WSL**, with one config for Windows and
+  WSL. The Windows `ctun` only hands each command over, so `ctun` must be installed in
+  WSL too. Run `ctun wsl-setup` once to move the config, budget scripts and sessions;
+  until then every command stops with the new exit code 15
+  (`ctun-error: wsl_setup_needed`). Live tunnels stay up. `status` with four clusters
+  takes about 0.6 s instead of 1.1 s.
+- `CTUN_WSL_DISTRO` picks the WSL distro. `wsl_distro` in the config is ignored.
+- The Python API (`cluster_tunnel.api`) still works in a Python on Windows. It now uses the
+  config, sessions and command logs in WSL, the same ones as `ctun`.
+- **`status`, `jobs` and `projects list` ask all clusters at the same time** instead of one
+  after another, and the probes no longer start a program per job. With 1000 jobs in the
+  last 7 days, `jobs --since 7d` takes 1.0 s instead of 4.4 s; `projects list` takes 0.4 s
+  instead of 1.9 s.
+
 ## [0.10.0] - 2026-11-12
 
 ### Added

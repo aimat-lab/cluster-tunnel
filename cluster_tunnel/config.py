@@ -12,7 +12,7 @@ from typing import Any, Literal, Optional, Union
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from cluster_tunnel import constants, paths, wsl
+from cluster_tunnel import constants, paths, windows_host, wsl
 
 PACKAGE_DIR = Path(__file__).parent
 
@@ -25,7 +25,7 @@ class Defaults(BaseModel):
     server_alive_count_max: int = constants.DEFAULT_SERVER_ALIVE_COUNT_MAX
     socket_dir: Optional[str] = None  # filled by the loader if left blank
     ssh_config: Optional[str] = None  # alternative ssh config file (ssh -F)
-    wsl_distro: Optional[str] = None  # Windows: WSL distro to run ssh in (default distro if unset)
+    wsl_distro: Optional[str] = None  # ignored since 0.11, but old configs still name it
     terminal: str = "auto"
 
 
@@ -159,10 +159,10 @@ class Config(BaseModel):
 def resolve_config_path(cli_path: str | None = None) -> Path:
     """Config path precedence: --config > $CTUN_CONFIG > appdirs default."""
     if cli_path:
-        return Path(cli_path).expanduser()
+        return Path(windows_host.local_path(cli_path)).expanduser()
     env = os.environ.get("CTUN_CONFIG")
     if env:
-        return Path(env).expanduser()
+        return Path(windows_host.local_path(env)).expanduser()
     return paths.config_dir() / "config.yaml"
 
 

@@ -77,6 +77,15 @@ def test_list_without_records_is_empty(tmp_path: Path, bash: str) -> None:
     assert result.returncode == 0 and result.stdout == ""
 
 
+def test_each_record_is_printed_once_on_its_own_line(tmp_path: Path, bash: str) -> None:
+    for job_id in ("1", "2"):
+        _run(bash, tmp_path, "records.sh", "write", job_id, _b64({"job_id": job_id}))  # no final newline
+
+    listed = _run(bash, tmp_path, "records.sh", "list", "60", "2", "1", "2").stdout.splitlines()
+    assert sorted(listed) == ['{"job_id": "1"}', '{"job_id": "2"}']
+    assert _run(bash, tmp_path, "records.sh", "all").stdout.splitlines() == sorted(listed)
+
+
 def _version(line: str) -> str:
     """A record's version as ctun computes it from the line it read."""
     return hashlib.sha256(line.encode("utf-8")).hexdigest()
@@ -221,3 +230,14 @@ def test_refs_finds_jobs_and_commits_and_omits_the_rest(tmp_path: Path, bash: st
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.split() == ["job:7", "job:8", "job:9", f"commit:{commit}"]
+
+
+def test_facts_read_the_code_of_a_given_repo(tmp_path: Path, bash: str, repo: Path) -> None:
+    workdir = tmp_path / "manager_work"
+    workdir.mkdir()
+    result = _run(
+        bash, tmp_path, "records.sh", "facts", "101", _posix_path(bash, repo), workdir=_posix_path(bash, workdir)
+    )
+    assert f"workdir={_posix_path(bash, workdir)}" in result.stdout
+    assert "branch=main" in result.stdout
+    assert "dirty=?? train.py" in result.stdout

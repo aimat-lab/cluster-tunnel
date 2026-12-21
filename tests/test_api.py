@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -333,6 +334,18 @@ def test_status_probes_usage_only_when_asked(cfg: Path, monkeypatch) -> None:
     [probed] = api.status("c", usage=True)
     assert probed.used == 1.5 and probed.limit == 3.0 and probed.unit == "jobh"
     assert [row.cluster for row in api.status(usage=True)] == ["c", "d"]
+
+
+@pytest.mark.parametrize("query", [api.status, api.jobs, api.projects])
+def test_all_clusters_are_asked_at_the_same_time(cfg: Path, monkeypatch, query) -> None:
+    both_asked = threading.Barrier(2, timeout=10)  # breaks if one cluster waits for the other
+
+    def is_live(spec: ssh.ConnSpec) -> bool:
+        both_asked.wait()
+        return False
+
+    monkeypatch.setattr(ssh, "is_live", is_live)
+    assert [item.cluster for item in query()] == ["c", "d"]
 
 
 def test_jobs_returns_typed_jobs(cfg: Path, monkeypatch) -> None:

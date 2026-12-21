@@ -1,21 +1,27 @@
-"""WSL bridge: how ctun runs its Linux transport on native Windows.
+"""WSL bridge: how the Python API runs on native Windows.
 
 No OpenSSH build for Windows can serve sessions over a ControlMaster socket, so
-on Windows ctun runs ``ssh`` and ``rsync`` inside WSL 2 via ``wsl.exe``. ctun
-itself stays a Windows program; only the transport crosses over. The control
-socket, the ssh config and the keys therefore live in WSL, and the config paths
-that point at them (``socket_dir``, ``identity_file``, ``ssh_config``,
-``known_hosts_file``) are paths inside WSL.
+on Windows ``ssh`` and ``rsync`` run inside WSL 2 via ``wsl.exe``. The config, the
+sessions, the control sockets, the ssh config and the keys live in WSL too, and
+the config paths that point at them (``socket_dir``, ``identity_file``,
+``ssh_config``, ``known_hosts_file``) are paths inside WSL.
 """
 
 from __future__ import annotations
 
+import functools
 import ntpath
 import os
 import subprocess
 import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Optional, Sequence
+
+from cluster_tunnel.errors import TransportError
+
+#: Picks a WSL distro other than the default one.
+DISTRO_VARIABLE = "CTUN_WSL_DISTRO"
 
 #: Where control sockets live inside WSL; ssh expands the ``~`` itself.
 DEFAULT_SOCKET_DIR = "~/.cache/cluster-tunnel/sockets"
@@ -27,13 +33,35 @@ DEFAULT_KNOWN_HOSTS = "~/.config/cluster-tunnel/known_hosts"
 QUICK_TIMEOUT = 60
 
 
-class WslError(RuntimeError):
+NOT_INSTALLED = "WSL is not installed. Install WSL 2 (`wsl --install` in an administrator PowerShell), then retry."
+
+
+class WslError(TransportError):
     """WSL could not do what ctun needed, e.g. translate a path."""
 
 
 def enabled() -> bool:
     """True when the transport runs through WSL, i.e. on native Windows."""
     return sys.platform == "win32"
+
+
+def distro_name() -> Optional[str]:
+    """The distro to use; ``None`` means WSL's default one."""
+    return os.environ.get(DISTRO_VARIABLE) or None
+
+
+@functools.lru_cache(maxsize=1)
+def home() -> Path:
+    """The home folder in WSL, as a path that Windows programs can open."""
+    try:
+        res = run(["sh", "-c", 'wslpath -w "$HOME"'], distro_name(), timeout=QUICK_TIMEOUT)
+    except FileNotFoundError:
+        raise WslError(NOT_INSTALLED) from None
+    except subprocess.TimeoutExpired:
+        raise WslError("WSL did not respond while looking up its home folder.") from None
+    if res.returncode != 0:
+        raise WslError(f"cannot find the home folder in WSL: {(res.stderr or res.stdout).strip()}")
+    return Path(res.stdout.strip())
 
 
 def _wsl_exe() -> str:
@@ -79,7 +107,14 @@ def run(
     every ``\\n`` into ``\\r\\n``, which breaks shell scripts and Python source
     on the Linux side.
     """
-    res = subprocess.run(wrap(argv, distro), input=stdin, capture_output=True, timeout=timeout)
+    res = subprocess.run(
+        wrap(argv, distro),
+        input=stdin,
+        capture_output=True,
+        timeout=timeout,
+        # wsl.exe writes its own messages as UTF-16 unless asked for UTF-8.
+        env={**os.environ, "WSL_UTF8": "1"},
+    )
     return subprocess.CompletedProcess(
         res.args,
         res.returncode,
@@ -125,11 +160,7 @@ def preflight(distro: Optional[str] = None) -> Preflight:
     try:
         res = run(["sh", "-s"], distro, stdin=_PREFLIGHT.encode("utf-8"), timeout=120)
     except FileNotFoundError:
-        return Preflight(
-            distro or "",
-            ["WSL is not installed. Install WSL 2 (`wsl --install` in an "
-             "administrator PowerShell), then retry."],
-        )
+        return Preflight(distro or "", [NOT_INSTALLED])
     except subprocess.TimeoutExpired:
         return Preflight(distro or "", [f"{label} did not respond within 2 minutes."])
 
@@ -156,7 +187,7 @@ def preflight(distro: Optional[str] = None) -> Preflight:
     if "python" in values:
         problems.append(f"{who} has python3 {values['python']}; ctun needs 3.10 or newer.")
     if problems:
-        problems.append("To use another distro, set `wsl_distro` under `defaults` in ctun's config.")
+        problems.append(f"To use another distro, set it once with: setx {DISTRO_VARIABLE} <distro>")
     return Preflight(name, problems)
 
 

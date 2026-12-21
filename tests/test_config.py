@@ -225,3 +225,8 @@ def test_known_hosts_file_refuses_what_only_ssh_would_expand(tmp_path: Path, pat
     p = _write(tmp_path, f"clusters:\n  c:\n    host: h\n    known_hosts_file: '{path}'\n")
     with pytest.raises(ValueError, match="plain path"):
         cfg.load_config(str(p))
+
+
+def test_missing_config_names_the_next_step(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="ctun config --init"):
+        cfg.load_config(str(tmp_path / "missing.yaml"))

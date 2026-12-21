@@ -6,7 +6,7 @@ from pathlib import Path
 
 from appdirs import user_cache_dir, user_config_dir
 
-from cluster_tunnel import constants
+from cluster_tunnel import constants, wsl
 
 
 def default_config_dir() -> Path:
@@ -31,14 +31,28 @@ def using_legacy_dirs() -> bool:
 
 
 def config_dir() -> Path:
-    """~/.config/cluster-tunnel (XDG-aware, cross-platform)."""
+    """~/.config/cluster-tunnel (XDG-aware); on Windows, the one in WSL."""
+    if wsl.enabled():
+        return wsl.home() / ".config" / constants.APP_NAME
+    return local_config_dir()
+
+
+def cache_dir() -> Path:
+    """~/.cache/cluster-tunnel (XDG-aware); on Windows, the one in WSL."""
+    if wsl.enabled():
+        return wsl.home() / ".cache" / constants.APP_NAME
+    return local_cache_dir()
+
+
+def local_config_dir() -> Path:
+    """The config dir on this side of WSL, which ctun 0.10 and older used on Windows."""
     if using_legacy_dirs():
         return legacy_config_dir()
     return default_config_dir()
 
 
-def cache_dir() -> Path:
-    """~/.cache/cluster-tunnel (XDG-aware, cross-platform)."""
+def local_cache_dir() -> Path:
+    """The cache dir on this side of WSL, which ctun 0.10 and older used on Windows."""
     if using_legacy_dirs():
         return Path(user_cache_dir(constants.APP_NAME, constants.LEGACY_APP_AUTHOR))
     return Path(user_cache_dir(constants.APP_NAME, appauthor=False))

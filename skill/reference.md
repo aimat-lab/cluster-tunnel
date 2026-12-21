@@ -314,6 +314,37 @@ out.
 ctun -t haicore run --project htfm --note "lr 1e-3 after commit:541b4cb, rerun of job:1695485" -- bash -c 'cd $REPO && ./submit.sh'
 ```
 
+### Records for jobs a workflow manager submits
+
+A workflow manager on the cluster (jobflow-remote, FireWorks, Snakemake, ...)
+calls `sbatch` itself, so its jobs get no record and show as Unassigned.
+`sbatch_recorder.py`, shipped next to `records.sh` in the package's `scripts/`,
+fixes that: behind a shim named `sbatch` on the manager's PATH, it runs the real
+`sbatch`, passes its output and exit code through unchanged, and stores a record
+for each job: the given project, no note, and the facts of `records.sh facts`.
+`--repo` names the git repo of the code, for a manager whose jobs run in a
+folder of their own. A record it cannot store costs a warning on stderr, never
+the submission. It reads the job from either output of `sbatch`, `Submitted batch
+job <N>` or, with `--parsable`, `<N>`; a job that `-M` sent to another cluster gets
+no record here (a warning says so). It needs `python3` (3.6+) and `bash` on the
+cluster.
+
+Set it up once per manager, only after the user's explicit yes to the project
+name. Copy `records.sh` and `sbatch_recorder.py` from the installed package's
+`cluster_tunnel/scripts/` into `~/.ctun/bin/` on the cluster (`ctun upload`),
+then write the shim into a folder only the manager has early on its PATH, such
+as its venv's `bin`:
+
+```sh
+#!/bin/sh
+exec python3 ~/.ctun/bin/sbatch_recorder.py --sbatch /usr/bin/sbatch \
+    --project dft/benchmark --repo /path/to/repo -- "$@"
+```
+
+Never put the shim in a folder every shell has on its PATH (`~/bin`): `ctun run`
+would then store each record twice and warn. Re-upload both scripts after
+updating ctun.
+
 ## `upload` / `download` — transfer files over the tunnel
 
 ```
@@ -484,13 +515,13 @@ scraping the rendered tables/panels.
 | `No display for the login dialog` | No GUI available for the popup. | Ask the user to run plain `ctun -t <cluster> login` in a terminal. |
 | `hostkey`: `DIFFERENT from the pinned key`, or login: `Host key verification failed` | The server presents another key than the pinned one: re-keyed, or someone in between. | Stop. Tell the user; only they re-pin, after checking the published fingerprint. |
 | `hostkey --pin --expect`: exit 14, `host_key_mismatch` | The server presents another key than the published fingerprint. | Stop. Tell the user; don't pin it some other way. |
-| `WSL is not installed` / `WSL distro '…' lacks …` | Windows only: WSL can't carry the tunnel yet. | Show the user the message; they fix WSL. Don't work around it. |
+| exit 15, `wsl_setup_needed` | Windows only: WSL or the `ctun` in WSL is missing, or the config is still on Windows. | Show the user the message; they run the command it names. Don't work around it. |
 | `note`: `… single-string description, which can't take notes` | The config predates note lists. | Tell the user; `ctun config --migrate` converts it, and that's their call. |
 
 ## Windows (experimental)
 
-On Windows, `ctun` runs `ssh` and `rsync` inside WSL 2; every command works the
-same. Differences that matter to you:
+On Windows, `ctun` runs inside WSL 2, with one config for both sides; every command
+works the same. Differences that matter to you:
 
 - **Git Bash rewrites `/paths`.** Arguments starting with `/` become Windows
   paths before `ctun` sees them (`/scratch/x` → `C:/Program Files/Git/scratch/x`),
@@ -502,5 +533,5 @@ same. Differences that matter to you:
 - **Local paths** for `upload`/`download` may be Windows paths (`C:\data\`,
   `.\out`) or WSL paths (`/home/<user>/data`); trailing slashes keep their rsync
   meaning.
-- `identity_file`, `socket_dir` and `ssh_config` in the config are paths
-  inside WSL; `wsl_distro` (under `defaults`) picks the distro.
+- The config and every path in it are inside WSL; `ctun config --path` prints the WSL
+  path. The variable `CTUN_WSL_DISTRO` picks a distro other than the default one.

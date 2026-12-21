@@ -6,7 +6,7 @@ import appdirs
 from click.testing import CliRunner
 
 from cluster_tunnel import config as config_mod
-from cluster_tunnel import paths
+from cluster_tunnel import paths, wsl
 from cluster_tunnel.cli import cli
 
 
@@ -22,6 +22,13 @@ def _legacy_install(local_appdata):
     legacy.mkdir(parents=True)
     (legacy / "config.yaml").write_text("clusters: {}\n", encoding="utf-8")
     return legacy
+
+
+def test_windows_config_and_cache_are_the_ones_in_wsl(monkeypatch, tmp_path):
+    monkeypatch.setattr(wsl, "enabled", lambda: True)
+    monkeypatch.setattr(wsl, "home", lambda: tmp_path)
+    assert paths.config_dir() == tmp_path / ".config" / "cluster-tunnel"
+    assert paths.sessions_dir() == tmp_path / ".cache" / "cluster-tunnel" / "sessions"
 
 
 def test_windows_config_dir_has_no_author_folder(monkeypatch, tmp_path):

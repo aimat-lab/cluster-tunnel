@@ -30,7 +30,9 @@ with the extension:
 - `login --credentials-stdin`, `login --interactive`, `logout`, `run --`,
   `config --path` and `--version`;
 - the login bridge (`login_bridge.py`): the `CTUN_LOGIN_BRIDGE` variable and its
-  request and reply lines.
+  request and reply lines;
+- `metadata.version` in `skill/SKILL.md`: the extension compares it with the
+  installed skill and offers the update.
 
 ## Repository layout
 
@@ -46,9 +48,16 @@ with the extension:
 - `hostkey.py` — host-key pinning: ask ssh (`-v`, no login) what a login makes of
   the server's key, fetch the key, read and write the pinned key file. Its POSIX
   sh helper runs where ssh runs (inside WSL on Windows).
-- `wsl.py` — the Windows bridge (experimental): on Windows every `ssh`/`rsync`
-  runs inside WSL 2 via `wsl.exe`; also the login preflight and local-path
-  translation. A no-op elsewhere.
+- `entry.py` — the `ctun` program: the CLI, or on Windows the forwarder.
+- `forward.py` — `ctun` on Windows (experimental): hands every command to the `ctun`
+  in WSL 2 via `wsl.exe`. Must start fast, so it imports none of the CLI.
+- `wsl_setup.py` — `ctun wsl-setup`: moves the config and state of an older `ctun`
+  from Windows into WSL.
+- `windows_host.py` — what the `ctun` in WSL needs from Windows: its Python for the
+  login dialog and the bridge's named pipe, and `C:\...` path translation.
+- `wsl.py` — starts programs in WSL 2 via `wsl.exe`; also the home folder, login
+  preflight and local-path translation that the Python API uses on Windows. A no-op
+  elsewhere.
 - `login_bridge.py` — hands `login -i` to the front end that started the agent
   (the VS Code extension), over the local pipe it names in `CTUN_LOGIN_BRIDGE`.
 - `popup.py` — interactive login: a self-contained tkinter dialog for the human
@@ -78,7 +87,8 @@ with the extension:
   (used by the `jobs` command).
 - `scripts/` — bundled universal probes shipped over the tunnel via `bash -s`
   (`jobs.sh` — squeue/sacct job overview; `records.sh` — job records, their
-  facts and note references).
+  facts and note references; `sbatch_recorder.py` — an `sbatch` wrapper, run on
+  the cluster, that stores a record for each job a workflow manager submits).
 - `transfer.py` — file transfer (rsync) over the live tunnel.
 - `cmdlog.py` — per-cluster log of commands sent (never their output).
 - `paths.py` — XDG config/cache locations.
@@ -115,9 +125,13 @@ the Rich-formatted help. One file per command domain:
   it is never shipped from here).
   This is meant to be installed/copied elsewhere (e.g. `~/.claude/skills/`); if
   you have it installed globally, re-sync the installed copy after editing here.
+  **Every change under `skill/` bumps `metadata.version` in `skill/SKILL.md`**, once
+  per release: without it, nobody sees that their installed copy is outdated. CI
+  compares it with `main`.
 - `systemd/` — a systemd **user** service that runs `ctun logout` on shutdown/logout.
 - `tests/` — the pytest suite.
-- `.github/workflows/ci.yml` — CI: the test suite on Ubuntu and Windows.
+- `.github/workflows/ci.yml` — CI: the test suite on Ubuntu and Windows, and the
+  skill version check on pull requests.
 
 ## Development
 
@@ -154,8 +168,8 @@ A cluster entry (see `config.example.yaml` and `skill/reference.md`):
 - `budget` — `script` + `session_limit` + `unit` + `guard_commands` + `guard_scope`
   (`first-command` default | `every-command`) + `fail_mode`
 
-Under `defaults`, `wsl_distro` picks the WSL distro on Windows. There,
-`identity_file`, `socket_dir`, `ssh_config` and `known_hosts_file` are paths inside WSL.
+On Windows the config lives in WSL, so its paths are WSL paths, and `CTUN_WSL_DISTRO`
+picks the distro. `wsl_distro` under `defaults` is ignored; old configs still name it.
 
 ## Releasing a new version
 
