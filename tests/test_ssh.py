@@ -71,9 +71,10 @@ def test_ssh_config_reaches_every_ssh_call(tmp_path: Path) -> None:
 
 def test_windows_spec_uses_wsl_paths(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(wsl, "enabled", lambda: True)
+    monkeypatch.setenv(wsl.DISTRO_VARIABLE, "Ubuntu")
     c = _config(
         tmp_path,
-        "defaults:\n  wsl_distro: Ubuntu\n"
+        "defaults:\n  wsl_distro: Ignored\n"
         "clusters:\n  k:\n    host: hh\n    identity_file: ~/.ssh/id_k\n",
     )
     spec = ssh.conn_spec(c, "k")
@@ -86,7 +87,8 @@ def test_windows_spec_uses_wsl_paths(tmp_path: Path, monkeypatch) -> None:
 
 def test_windows_run_goes_through_wsl(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(wsl, "enabled", lambda: True)
-    c = _config(tmp_path, "defaults:\n  wsl_distro: Ubuntu\nclusters:\n  k:\n    host: hh\n")
+    monkeypatch.setenv(wsl.DISTRO_VARIABLE, "Ubuntu")
+    c = _config(tmp_path, "clusters:\n  k:\n    host: hh\n")
     spec = ssh.conn_spec(c, "k")
     captured: dict = {}
 

@@ -227,13 +227,6 @@ def test_known_hosts_file_refuses_what_only_ssh_would_expand(tmp_path: Path, pat
         cfg.load_config(str(p))
 
 
-@pytest.mark.parametrize(
-    ("on_windows", "next_step"),
-    [(True, "run your Python script there"), (False, "ctun config --init")],
-)
-def test_missing_config_names_the_next_step(
-    tmp_path: Path, monkeypatch, on_windows: bool, next_step: str
-) -> None:
-    monkeypatch.setattr(wsl, "enabled", lambda: on_windows)
-    with pytest.raises(FileNotFoundError, match=next_step):
+def test_missing_config_names_the_next_step(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="ctun config --init"):
         cfg.load_config(str(tmp_path / "missing.yaml"))

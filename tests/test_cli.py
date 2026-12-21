@@ -668,21 +668,6 @@ def test_windows_login_names_the_wsl_distro(tmp_path: Path, monkeypatch) -> None
     assert "WSL distro Ubuntu-24.04" in _norm(r)
 
 
-def test_main_asks_wsl_for_utf8_on_windows(monkeypatch) -> None:
-    import os
-
-    import cluster_tunnel.cli as cli_pkg
-    from cluster_tunnel import wsl
-
-    monkeypatch.setenv("WSL_UTF8", "0")
-    monkeypatch.delenv("WSL_UTF8")  # absent now, and restored after the test
-    monkeypatch.setattr(wsl, "enabled", lambda: True)
-    monkeypatch.setattr(cli_pkg, "_utf8_console", lambda: None)
-    monkeypatch.setattr(cli_pkg, "cli", lambda: None)
-    cli_pkg.main()
-    assert os.environ["WSL_UTF8"] == "1"
-
-
 def test_transfer_reports_wsl_path_errors(tmp_path: Path, monkeypatch) -> None:
     from cluster_tunnel import wsl
 

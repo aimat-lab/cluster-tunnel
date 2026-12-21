@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from cluster_tunnel import ssh, wsl
+from cluster_tunnel.errors import TransportError
 
 posix_sh = pytest.mark.skipif(
     sys.platform == "win32" or shutil.which("sh") is None, reason="needs a POSIX sh"
@@ -77,7 +78,34 @@ def test_run_feeds_stdin_as_bytes(monkeypatch) -> None:
     monkeypatch.setattr(subprocess, "run", fake)
     res = wsl.run(["sh", "-s"], stdin=b"echo hi\n")
     assert captured["input"] == b"echo hi\n" and "text" not in captured
+    assert captured["env"]["WSL_UTF8"] == "1"
     assert res.stdout == "é\n"
+
+
+# --- home ----------------------------------------------------------------------
+
+
+@pytest.fixture
+def fresh_home():
+    wsl.home.cache_clear()
+    yield
+    wsl.home.cache_clear()
+
+
+def test_home_is_looked_up_once_in_the_chosen_distro(monkeypatch, fresh_home) -> None:
+    calls = _fake_wsl(monkeypatch, stdout="\\\\wsl.localhost\\Debian\\home\\me\n")
+    monkeypatch.setenv(wsl.DISTRO_VARIABLE, "Debian")
+    assert wsl.home() == wsl.home() == Path("\\\\wsl.localhost\\Debian\\home\\me")
+    assert [distro for _, distro in calls] == ["Debian"]
+
+
+def test_home_without_wsl_is_a_transport_error(monkeypatch, fresh_home) -> None:
+    def missing(*args, **kwargs):
+        raise FileNotFoundError(2, "No such file or directory", "wsl.exe")
+
+    monkeypatch.setattr(wsl, "run", missing)
+    with pytest.raises(TransportError, match="not installed"):
+        wsl.home()
 
 
 # --- to_wsl_path ---------------------------------------------------------------
@@ -152,7 +180,7 @@ def test_preflight_reports_missing_tools(monkeypatch) -> None:
     result = wsl.preflight()
     text = " ".join(result.problems)
     assert not result.ok
-    assert "'Debian' lacks rsync, python3" in text and "wsl_distro" in text
+    assert "'Debian' lacks rsync, python3" in text and "setx CTUN_WSL_DISTRO" in text
 
 
 def test_preflight_rejects_wsl1_and_old_python(monkeypatch) -> None:

@@ -112,8 +112,9 @@ in WSL, and a `wsl.exe` start (0.1-0.2 s) for every ssh call instead of one per 
   that use stdin get it, so a `while read` loop around `ctun` keeps its input.
 - The forwarder never starts a Windows program: a link from WSL to the Windows `ctun`
   would forward in a circle.
-- The Python API on Windows still starts ssh through `wsl.py` itself, with the config
-  on Windows.
+- The Python API on Windows isn't forwarded, as its results are Python objects. It reads
+  the config and the state in WSL through `\\wsl.localhost`, and starts ssh and rsync
+  there through `wsl.py`.
 
 The alternative studied was a Windows-only Python daemon holding an asyncssh
 connection. It needs no WSL, but it is a second transport with its own login

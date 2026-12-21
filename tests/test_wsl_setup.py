@@ -18,8 +18,8 @@ CONFIG = "clusters:\r\n  demo:\r\n    host: demo\r\n"
 def windows(tmp_path: Path, monkeypatch) -> Path:
     """The folders of a ctun on Windows, filled."""
     config, cache = tmp_path / "win-config", tmp_path / "win-cache"
-    monkeypatch.setattr(paths, "config_dir", lambda: config)
-    monkeypatch.setattr(paths, "cache_dir", lambda: cache)
+    monkeypatch.setattr(paths, "local_config_dir", lambda: config)
+    monkeypatch.setattr(paths, "local_cache_dir", lambda: cache)
     files = {
         config / "config.yaml": CONFIG,
         config / "budget" / "demo.sh": "#!/bin/sh\r\necho 1\r\n",
@@ -118,6 +118,6 @@ def test_the_configured_distro_is_used_and_moves_to_the_variable(windows: Path, 
 
 
 def test_nothing_to_move(tmp_path: Path, monkeypatch, capsys) -> None:
-    monkeypatch.setattr(paths, "config_dir", lambda: tmp_path)
+    monkeypatch.setattr(paths, "local_config_dir", lambda: tmp_path)
     assert wsl_setup.main([]) == 0
     assert "Nothing to move" in capsys.readouterr().out

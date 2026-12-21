@@ -29,11 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   until then every command stops with the new exit code 15
   (`ctun-error: wsl_setup_needed`). Live tunnels stay up. `status` with four clusters
   takes about 0.6 s instead of 1.1 s.
-- `CTUN_WSL_DISTRO` picks the WSL distro. `wsl_distro` in the config only applies to the
-  Python API on Windows.
-- The Python API (`cluster_tunnel.api`) on Windows is not handed over to WSL. After
-  `ctun wsl-setup` it finds no config on Windows, and its error says so: run your script
-  inside WSL.
+- `CTUN_WSL_DISTRO` picks the WSL distro. `wsl_distro` in the config is ignored.
+- The Python API (`cluster_tunnel.api`) still works in a Python on Windows. It now uses the
+  config, sessions and command logs in WSL, the same ones as `ctun`.
 - **`status`, `jobs` and `projects list` ask all clusters at the same time** instead of one
   after another, and the probes no longer start a program per job. With 1000 jobs in the
   last 7 days, `jobs --since 7d` takes 1.0 s instead of 4.4 s; `projects list` takes 0.4 s

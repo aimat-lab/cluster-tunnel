@@ -140,7 +140,8 @@ meaning.
   batch scripts LF, e.g. with `*.sh text eol=lf` in `.gitattributes`.
 - There is no logout hook on Windows: a reboot ends the tunnel, and the next
   `login` starts a fresh session.
-- The Python API (`cluster_tunnel.api`) is not forwarded: use it inside WSL.
+- The [Python API](#-python-api) also works in a Python on Windows, with the config,
+  sessions and logins in WSL. Only `ssh` and `rsync` run in WSL then.
 
 ---
 

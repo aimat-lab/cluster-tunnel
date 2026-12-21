@@ -55,8 +55,9 @@ with the extension:
   from Windows into WSL.
 - `windows_host.py` — what the `ctun` in WSL needs from Windows: its Python for the
   login dialog and the bridge's named pipe, and `C:\...` path translation.
-- `wsl.py` — starts programs in WSL 2 via `wsl.exe`; also the login preflight and
-  local-path translation that the Python API uses on Windows. A no-op elsewhere.
+- `wsl.py` — starts programs in WSL 2 via `wsl.exe`; also the home folder, login
+  preflight and local-path translation that the Python API uses on Windows. A no-op
+  elsewhere.
 - `login_bridge.py` — hands `login -i` to the front end that started the agent
   (the VS Code extension), over the local pipe it names in `CTUN_LOGIN_BRIDGE`.
 - `popup.py` — interactive login: a self-contained tkinter dialog for the human
@@ -168,7 +169,7 @@ A cluster entry (see `config.example.yaml` and `skill/reference.md`):
   (`first-command` default | `every-command`) + `fail_mode`
 
 On Windows the config lives in WSL, so its paths are WSL paths, and `CTUN_WSL_DISTRO`
-picks the distro. `wsl_distro` under `defaults` only serves the Python API on Windows.
+picks the distro. `wsl_distro` under `defaults` is ignored; old configs still name it.
 
 ## Releasing a new version
 

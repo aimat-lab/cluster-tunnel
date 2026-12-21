@@ -1475,14 +1475,11 @@ def _transfer(
     spec = _spec(config, cluster)
     if not ssh.is_live(spec):
         raise LoginRequired(cluster)
-    try:
-        if capture:
-            res = transfer_mod.capture_transfer(
-                spec, direction, str(src), str(dest), dry_run=dry_run, extra=extra
-            )
-            return Result(res.returncode, res.stdout, res.stderr)
-        return Result(
-            transfer_mod.run_transfer(spec, direction, str(src), str(dest), dry_run=dry_run, extra=extra)
+    if capture:
+        res = transfer_mod.capture_transfer(
+            spec, direction, str(src), str(dest), dry_run=dry_run, extra=extra
         )
-    except wsl.WslError as exc:
-        raise TransportError(str(exc)) from exc
+        return Result(res.returncode, res.stdout, res.stderr)
+    return Result(
+        transfer_mod.run_transfer(spec, direction, str(src), str(dest), dry_run=dry_run, extra=extra)
+    )

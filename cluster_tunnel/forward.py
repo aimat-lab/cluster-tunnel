@@ -19,9 +19,6 @@ from cluster_tunnel import paths, wsl
 from cluster_tunnel.constants import ERROR_MARKERS, ExitCode
 from cluster_tunnel.windows_host import PYTHON_VARIABLE
 
-#: Picks a WSL distro other than the default one.
-DISTRO_VARIABLE = "CTUN_WSL_DISTRO"
-
 #: Moves the config of an older ctun from Windows into WSL (:mod:`cluster_tunnel.wsl_setup`).
 SETUP_COMMAND = "wsl-setup"
 
@@ -62,7 +59,7 @@ def main(args: Sequence[str]) -> int:
 
         return wsl_setup.main(args[list(args).index(SETUP_COMMAND) + 1:])
 
-    windows_config = paths.config_dir() / "config.yaml"
+    windows_config = paths.local_config_dir() / "config.yaml"
     if command is not None and windows_config.exists():
         print(
             f"ctun now runs in WSL, but its config is still on Windows: {windows_config}\n"
@@ -75,7 +72,7 @@ def main(args: Sequence[str]) -> int:
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     try:
         return subprocess.run(
-            wsl.wrap(["sh", "-c", _RUN_CTUN, "ctun", *args], os.environ.get(DISTRO_VARIABLE)),
+            wsl.wrap(["sh", "-c", _RUN_CTUN, "ctun", *args], wsl.distro_name()),
             # wsl.exe reads all of its input even when ctun doesn't, e.g. the rest of a
             # `while read` loop around it.
             stdin=None if _reads_stdin(command, args) else subprocess.DEVNULL,

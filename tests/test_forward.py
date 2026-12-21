@@ -16,7 +16,7 @@ from cluster_tunnel.constants import ExitCode
 
 @pytest.fixture
 def config_dir(tmp_path: Path, monkeypatch) -> Path:
-    monkeypatch.setattr(paths, "config_dir", lambda: tmp_path)
+    monkeypatch.setattr(paths, "local_config_dir", lambda: tmp_path)
     return tmp_path
 
 
@@ -32,7 +32,7 @@ def started(config_dir, monkeypatch) -> dict:
     monkeypatch.setattr(forward.subprocess, "run", run)
     monkeypatch.setattr(forward.signal, "signal", lambda *args: None)
     monkeypatch.setattr(forward.sys.stdin, "isatty", lambda: False, raising=False)
-    monkeypatch.delenv(forward.DISTRO_VARIABLE, raising=False)
+    monkeypatch.delenv(wsl.DISTRO_VARIABLE, raising=False)
     return call
 
 
@@ -43,7 +43,7 @@ def test_passes_the_arguments_and_the_exit_code_through(started) -> None:
 
 
 def test_a_variable_picks_the_distro(started, monkeypatch) -> None:
-    monkeypatch.setenv(forward.DISTRO_VARIABLE, "Debian")
+    monkeypatch.setenv(wsl.DISTRO_VARIABLE, "Debian")
     forward.main(["status"])
     assert started["argv"][:4] == ["wsl.exe", "-d", "Debian", "-e"]
 

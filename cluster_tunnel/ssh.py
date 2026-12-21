@@ -59,7 +59,7 @@ def conn_spec(config: Config, name: str) -> ConnSpec:
         server_alive_count_max=cluster.server_alive_count_max or d.server_alive_count_max,
         identity_file=cluster.identity_file,
         ssh_config=cluster.ssh_config or d.ssh_config,
-        wsl_distro=d.wsl_distro,
+        wsl_distro=wsl.distro_name(),
         strict_host_key_checking=cluster.strict_host_key_checking,
         known_hosts_file=cluster.known_hosts_file,
     )

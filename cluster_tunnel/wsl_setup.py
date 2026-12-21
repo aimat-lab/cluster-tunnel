@@ -7,7 +7,6 @@ sockets were in WSL already.
 from __future__ import annotations
 
 import io
-import os
 import sys
 import tarfile
 import time
@@ -17,7 +16,8 @@ from typing import Sequence
 import yaml
 
 from cluster_tunnel import paths, wsl
-from cluster_tunnel.forward import DISTRO_VARIABLE, SETUP_COMMAND
+from cluster_tunnel.forward import SETUP_COMMAND
+from cluster_tunnel.wsl import DISTRO_VARIABLE
 
 # Reads the archive on stdin. What is replaced goes to $1 beside it first.
 _UNPACK = r"""
@@ -56,14 +56,14 @@ def main(args: Sequence[str]) -> int:
         )
         return 2
 
-    config_path = paths.config_dir() / "config.yaml"
+    config_path = paths.local_config_dir() / "config.yaml"
     if not config_path.exists():
         print("Nothing to move: there is no ctun config on Windows.")
         return 0
     config = config_path.read_text(encoding="utf-8")
 
     configured_distro = (_yaml(config).get("defaults") or {}).get("wsl_distro")
-    distro = os.environ.get(DISTRO_VARIABLE) or configured_distro
+    distro = wsl.distro_name() or configured_distro
     ready = wsl.preflight(distro)
     if not ready.ok:
         print("\n".join(ready.problems), file=sys.stderr)
@@ -87,7 +87,7 @@ def main(args: Sequence[str]) -> int:
         return 1
     moved = config_path.rename(config_path.with_name(f"{config_path.name}.moved-to-wsl-{now}"))
     print(f"Done. The old config stays on Windows as {moved.name}.")
-    if configured_distro and not os.environ.get(DISTRO_VARIABLE):
+    if configured_distro and not wsl.distro_name():
         print(f"`wsl_distro` no longer works in the config. Set it once with: setx {DISTRO_VARIABLE} {configured_distro}")
     return 0
 
@@ -111,10 +111,11 @@ def _confirmed() -> bool:
 
 def _archive() -> bytes:
     """A tar of the config, budget scripts, sessions and command logs, with Unix line ends."""
+    config, cache = paths.local_config_dir(), paths.local_cache_dir()
     packed = io.BytesIO()
     with tarfile.open(fileobj=packed, mode="w") as tar:
-        _add(tar, paths.config_dir() / "config.yaml", "config.yaml")
-        for folder in (paths.budget_dir(), paths.sessions_dir(), paths.cmdlog_dir()):
+        _add(tar, config / "config.yaml", "config.yaml")
+        for folder in (config / "budget", cache / "sessions", cache / "cmdlog"):
             for file in sorted(folder.glob("*")):
                 if file.is_file():
                     _add(tar, file, f"{folder.name}/{file.name}")
