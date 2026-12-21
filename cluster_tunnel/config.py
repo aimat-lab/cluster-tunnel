@@ -170,9 +170,13 @@ def load_config(cli_path: str | None = None) -> Config:
     """Load and validate the config; raises FileNotFoundError if missing."""
     path = resolve_config_path(cli_path)
     if not path.exists():
-        raise FileNotFoundError(
-            f"No config at {path}. Run `ctun config --init` to create one."
+        # On Windows only the Python API gets here: the CLI runs in WSL.
+        next_step = (
+            "ctun and its config are inside WSL: run your Python script there."
+            if wsl.enabled()
+            else "Run `ctun config --init` to create one."
         )
+        raise FileNotFoundError(f"No config at {path}. {next_step}")
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     config = Config(**raw)
     if not config.defaults.socket_dir:

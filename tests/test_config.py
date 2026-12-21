@@ -225,3 +225,15 @@ def test_known_hosts_file_refuses_what_only_ssh_would_expand(tmp_path: Path, pat
     p = _write(tmp_path, f"clusters:\n  c:\n    host: h\n    known_hosts_file: '{path}'\n")
     with pytest.raises(ValueError, match="plain path"):
         cfg.load_config(str(p))
+
+
+@pytest.mark.parametrize(
+    ("on_windows", "next_step"),
+    [(True, "run your Python script there"), (False, "ctun config --init")],
+)
+def test_missing_config_names_the_next_step(
+    tmp_path: Path, monkeypatch, on_windows: bool, next_step: str
+) -> None:
+    monkeypatch.setattr(wsl, "enabled", lambda: on_windows)
+    with pytest.raises(FileNotFoundError, match=next_step):
+        cfg.load_config(str(tmp_path / "missing.yaml"))
