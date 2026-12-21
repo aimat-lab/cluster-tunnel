@@ -26,7 +26,9 @@ from datetime import datetime, timezone
 # Must match records.SCHEMA_VERSION.
 SCHEMA_VERSION = 1
 RECORDS_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "records.sh")
-SUBMITTED = re.compile(r"Submitted batch job (\d+)")
+# What sbatch prints for a job: "Submitted batch job N", or just "N" with --parsable.
+# A job sent to another cluster (-M) names it: " on cluster X", or ";X" with --parsable.
+SUBMITTED = re.compile(r"^(?:Submitted batch job )?(\d+)(?:(?: on cluster |;)(\S+))?$", re.MULTILINE)
 # Seconds for records.sh to read the facts or store a record; a hung file system
 # must not hold up the workflow manager.
 RECORDS_TIMEOUT = 30
@@ -104,9 +106,15 @@ def build_record(job_id, facts, project, command):
     }
 
 
-def store_record(job_id, project, repo, command):
-    """Collect the facts of ``job_id`` and store its record; raise RuntimeError if that fails."""
+def store_record(job_id, cluster, project, repo, command):
+    """Collect the facts of ``job_id`` and store its record; raise RuntimeError if that fails.
+
+    ``cluster`` is the cluster sbatch named for the job (after -M), or empty. The job
+    belongs to that one: the facts and the store here would be those of another job.
+    """
     facts = parse_facts(records_sh("facts", job_id, repo or ""))
+    if cluster and cluster != facts["slurm_cluster"]:
+        raise RuntimeError("it went to cluster {}, not to {}".format(cluster, facts["slurm_cluster"] or "this one"))
     record = build_record(job_id, facts, project, command)
     payload = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
     records_sh("write", job_id, base64.b64encode(payload.encode("utf-8")).decode("ascii"))
@@ -120,9 +128,9 @@ def main(argv):
     sys.stderr.buffer.write(submitted.stderr)
     sys.stdout.flush()
     sys.stderr.flush()
-    for job_id in SUBMITTED.findall(submitted.stdout.decode("utf-8", errors="replace")):
+    for job_id, cluster in SUBMITTED.findall(submitted.stdout.decode("utf-8", errors="replace")):
         try:
-            store_record(job_id, args.project, args.repo, ["sbatch"] + args.sbatch_args)
+            store_record(job_id, cluster, args.project, args.repo, ["sbatch"] + args.sbatch_args)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
             sys.stderr.write("ctun: no record for job {}: {}\n".format(job_id, error))
     return submitted.returncode

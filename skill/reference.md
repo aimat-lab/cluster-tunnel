@@ -324,7 +324,10 @@ fixes that: behind a shim named `sbatch` on the manager's PATH, it runs the real
 for each job: the given project, no note, and the facts of `records.sh facts`.
 `--repo` names the git repo of the code, for a manager whose jobs run in a
 folder of their own. A record it cannot store costs a warning on stderr, never
-the submission. It needs `python3` (3.6+) and `bash` on the cluster.
+the submission. It reads the job from either output of `sbatch`, `Submitted batch
+job <N>` or, with `--parsable`, `<N>`; a job that `-M` sent to another cluster gets
+no record here (a warning says so). It needs `python3` (3.6+) and `bash` on the
+cluster.
 
 Set it up once per manager, only after the user's explicit yes to the project
 name. Copy `records.sh` and `sbatch_recorder.py` from the installed package's

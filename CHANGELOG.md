@@ -14,10 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   job record, with a project, for each job it submits; see the reference's
   "Records for jobs a workflow manager submits". `records.sh facts` takes an
   optional repo to read the git facts from, in place of the job's working
-  directory.
+  directory. It also reads the job from `sbatch --parsable` (just the ID), and
+  leaves a job that `-M` sent to another cluster without a record.
 - `status --json` says what a login asks for: `login` holds `requires_otp`,
   `requires_password`, `budget_unit` and `session_limit`.
-
 - The skill has a version, `metadata.version` in `skill/SKILL.md`, so an installed copy
   can be recognised as outdated.
 
