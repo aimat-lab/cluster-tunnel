@@ -169,8 +169,45 @@ def test_jobs(monkeypatch, since: str, minutes: int, error: Optional[str]) -> No
     r = _cli("jobs", "--since", since, "--json")
     assert r.exit_code == 0, r.output
     entries = [entry.as_dict() for entry in api.jobs(since_minutes=minutes, with_records=True)]
-    assert json.loads(r.output) == {"since_minutes": minutes, "clusters": entries}
+    assert json.loads(r.output) == {"since_minutes": minutes, "project": None, "clusters": entries}
     assert queries[: len(queries) // 2] == queries[len(queries) // 2:] == [("c", "u", minutes)]
+
+
+def test_jobs_of_a_project(monkeypatch) -> None:
+    """The project's jobs of all time, by their records: nested ones too, a task by its own record first."""
+    monkeypatch.setattr(ssh, "is_live", lambda spec: spec.name == "c")
+    projects = {"7": "htfm", "8": "htfm/mh", "9": "htfm2", "10": None, "20": "htfm", "20_1": "other", "30": "htfm"}
+    monkeypatch.setattr(
+        "cluster_tunnel.records.list_all",
+        lambda spec: [records.JobRecord.from_dict({"job_id": job_id, "project": name}) for job_id, name in projects.items()],
+    )
+    asked: list = []
+
+    def fake_query_ids(spec, user, job_ids):
+        asked.append((spec.name, user, job_ids))
+        listed = ["7", "8", "20_0", "20_1", "99"]  # 99 is in the queue but not in the project
+        return Overview("haic", [Job("done", i, "COMPLETED", "0:01", "1:00", "cpu", "1", "N/A", "j.sh") for i in listed])
+
+    monkeypatch.setattr("cluster_tunnel.jobs.query_ids", fake_query_ids)
+    r = _cli("jobs", "list", "--project", " htfm/ ", "--json")
+    assert r.exit_code == 0, r.output
+    payload = json.loads(r.output)
+    entries = [entry.as_dict() for entry in api.jobs(project="htfm", with_records=True)]
+    assert payload == {"since_minutes": None, "project": "htfm", "clusters": entries}
+    [cluster] = [entry for entry in entries if entry["cluster"] == "c"]
+    assert [(job["jobid"], job["record"]["job_id"]) for job in cluster["jobs"]] == [("7", "7"), ("8", "8"), ("20_0", "20")]
+    assert [record["job_id"] for record in cluster["records_without_job"]] == ["30"]
+    assert asked == [("c", "u", ["7", "8", "20", "30"])] * 2
+
+
+@pytest.mark.parametrize("args, message", [
+    (("--project", "htfm", "--since", "7d"), "leave out --since"),
+    (("--project", "/"), "Name the project"),
+])
+def test_jobs_of_a_project_rejects(args: tuple[str, ...], message: str) -> None:
+    for command in (("jobs", *args), ("jobs", "list", *args)):
+        r = _cli(*command)
+        assert r.exit_code == 2 and message in r.output
 
 
 # --- job records and projects ------------------------------------------------------

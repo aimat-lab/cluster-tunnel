@@ -23,7 +23,7 @@ import subprocess
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Container, Optional
 
 from cluster_tunnel import constants, ssh
 from cluster_tunnel.ssh import ConnSpec
@@ -68,6 +68,11 @@ def keys(job_id: str) -> list[str]:
     if base and base.group() != job_id:
         found.append(base.group())
     return found
+
+
+def key_in(records: Container[str], job_id: str) -> Optional[str]:
+    """The key of the record in ``records`` that belongs to the job ``job_id``; ``None`` if it has none there."""
+    return next((key for key in keys(job_id) if key in records), None)
 
 
 @dataclass
@@ -133,6 +138,11 @@ def project_name(name: str) -> str:
     """``name`` as a project is stored: ``/`` nests, so no ``/`` or blanks at either end
     of a level, and no empty level (`` archive//htfm/ `` is ``archive/htfm``)."""
     return "/".join(level.strip() for level in name.split("/") if level.strip())
+
+
+def is_in_project(project: Optional[str], parent: str) -> bool:
+    """True if a record's ``project`` is ``parent`` or nested in it."""
+    return isinstance(project, str) and f"{project_name(project)}/".startswith(f"{parent}/")
 
 
 def renamed_project(project: Optional[str], old: str, new: str) -> Optional[str]:

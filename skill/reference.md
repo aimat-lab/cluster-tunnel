@@ -66,6 +66,7 @@ ctun jobs                    # all clusters with a live tunnel
 ctun -t <cluster> jobs       # one cluster
 ctun jobs --since 6h         # widen/narrow the finished-job window (default 24h)
 ctun jobs --since 0          # live queue only (no finished jobs)
+ctun jobs --project htfm     # every job of a project, however old, nested projects included
 ctun -t <cluster> jobs -j    # machine-readable JSON
 ```
 
@@ -77,6 +78,10 @@ jobs that **finished recently** (from `sacct`, within `-s/--since`, default
 and reports each one that has a live tunnel — down clusters are noted, never
 logged in to. Each cluster gets its own table: job ID, name, state, elapsed,
 time limit, partition, nodes — active jobs first, then finished newest-first.
+
+`--project` replaces the window: it reads every job record and lists the jobs of
+that project and of those nested in it, however old. A job Slurm no longer keeps
+in its accounting is missing; its record is in `records_without_job` (`--json`).
 
 This is read-only (a bundled probe runs `squeue`/`sacct` on the login node over
 the tunnel), so it is **never budget-guarded**. It is the fast way to answer
@@ -107,8 +112,8 @@ front end sees the change, and prints the resulting records as a JSON list. With
 several jobs, all of them are checked first: an unknown job or reference changes
 none of them. They are read and stored a few dozen per SSH call; running the
 command again leaves the jobs that already have the change as they are. To read
-records without changing them, use `jobs --json`; widen `--since` for older
-jobs. A `/` in a project nests it. A new note is unconfirmed until
+records without changing them, use `jobs --json`, with `--since` or `--project`
+for older jobs. A `/` in a project nests it. A new note is unconfirmed until
 `--confirm-note`, and its references are checked as in `run`, commits in the
 job's own repo too; an unknown one refuses the edit (exit code 13).
 Each edit appends `{at, from, <field>: [old, new]}` to the record's `changes`;

@@ -609,7 +609,7 @@ except api.BudgetBlocked as exc:  # BudgetExhausted or BudgetGuardError
 | `login`, `logout`, `status`, `is_live` | `ctun login`, `logout`, `status`; the tunnel state. `login(credentials=api.Credentials(password, otp))` takes a password and OTP from the program's own prompt instead of the terminal or the dialog |
 | `run`, `preflight` | `ctun run` (streamed, or `capture=True` with an optional `timeout`) and `run -n`; `project=`/`note=` go into the job records, and the `Result` lists the submitted `job_ids` and the `records` written |
 | `upload`, `download` | `ctun upload`, `download` (optionally `capture=True`) |
-| `jobs` | `ctun jobs`; `with_records=True` also reads each job's record |
+| `jobs` | `ctun jobs`; `project=` lists all jobs of one project; `with_records=True` also reads each job's record |
 | `edit_job` | `ctun jobs edit` for one job: a new project or note in its record |
 | `projects` | `ctun projects list`: every project in the job records, with its number of jobs |
 | `rename_project` | `ctun projects rename`: a project's new name in every job record, nested projects included |

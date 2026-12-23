@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`jobs --project X` lists every job of a project**, however old, with those of the
+  projects nested in it. It finds them by their records instead of a time window. The
+  skill, now version 1.1.0, documents it.
+
 ### Fixed
 
 - `jobs` names a finished array task `123_4`, as it does while the task runs, instead of by

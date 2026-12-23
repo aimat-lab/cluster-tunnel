@@ -181,8 +181,7 @@ class ClusterJobs:
         found = self.records or {}
         listed = set()
         for job in entry["jobs"]:
-            # The tasks of an array share its record (see records.keys).
-            key = next((key for key in records_mod.keys(job["jobid"]) if key in found), None)
+            key = records_mod.key_in(found, job["jobid"])
             job["record"] = found[key].as_dict() if key else None
             listed.add(key)
         entry["records_without_job"] = [record.as_dict() for key, record in found.items() if key not in listed]
@@ -1060,6 +1059,7 @@ def jobs(
     cluster: Optional[str] = None,
     *,
     since_minutes: int = DEFAULT_SINCE_MINUTES,
+    project: Optional[str] = None,
     with_records: bool = False,
     config: Optional[Config] = None,
     config_path: Optional[PathLike] = None,
@@ -1074,13 +1074,29 @@ def jobs(
     ``with_records`` also reads the job records (one more call per cluster, on
     clusters that keep them): those of the listed jobs and those written within
     the window, in ``records``; a failure to read them goes in ``records_error``.
+
+    ``project`` lists the jobs whose record names that project or one nested in
+    it, however old, in place of the window. This reads every record, so a
+    failure to do so goes in ``error``; a cluster that keeps none has no such
+    jobs. ``ValueError`` if the name is empty.
     """
+    if project is not None:
+        project = records_mod.project_name(project)
+        if not project:
+            raise ValueError("the project to list is empty")
     config, _ = _load(config, config_path)
 
     def jobs_of(name: str) -> ClusterJobs:
         entry = config.clusters[name]
         spec = ssh.conn_spec(config, name)
         item = ClusterJobs(name, ssh.is_live(spec))
+        if project is not None:
+            if item.live and entry.job_records:
+                try:
+                    _add_project_jobs(item, spec, entry.user, project, with_records)
+                except Exception as exc:  # noqa: BLE001 — surface, don't abort the sweep
+                    item.error = str(exc)
+            return item
         if item.live:
             try:
                 overview = jobs_mod.query(spec, entry.user, since_minutes)
@@ -1098,6 +1114,20 @@ def jobs(
         return item
 
     return _at_once(jobs_of, _names(config, cluster))
+
+
+def _add_project_jobs(
+    item: ClusterJobs, spec: ConnSpec, user: Optional[str], project: str, with_records: bool
+) -> None:
+    """Fill ``item`` with every job in ``project`` or nested in it, by the records of the cluster."""
+    records = {record.job_id: record for record in records_mod.list_all(spec)}
+    in_project = {key: record for key, record in records.items() if records_mod.is_in_project(record.project, project)}
+    overview = jobs_mod.query_ids(spec, user, [job_id for job_id in in_project if records_mod.is_job_id(job_id)])
+    item.slurm_cluster = overview.slurm_cluster
+    # Looked up in all records: a task moved to another project must not count by its array's record.
+    item.jobs = [job for job in overview.jobs if records_mod.key_in(records, job.jobid) in in_project]
+    if with_records:
+        item.records = in_project
 
 
 def edit_job(

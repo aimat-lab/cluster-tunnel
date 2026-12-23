@@ -44,21 +44,21 @@ _FAKE_SACCT = (
 _FAKE_SCONTROL = "#!/bin/sh\nprintf 'ClusterName             = haic\\n'\n"
 
 
-def _bin(tmp_path: Path) -> Path:
+def _bin(tmp_path: Path, sacct: str) -> Path:
     binp = tmp_path / "bin"
     binp.mkdir(exist_ok=True)
-    for name, body in (("squeue", _FAKE_SQUEUE), ("sacct", _FAKE_SACCT), ("scontrol", _FAKE_SCONTROL)):
+    for name, body in (("squeue", _FAKE_SQUEUE), ("sacct", sacct), ("scontrol", _FAKE_SCONTROL)):
         f = binp / name
         f.write_text(body, encoding="utf-8", newline="\n")  # no CRLF on Windows
         f.chmod(0o755)
     return binp
 
 
-def _run(tmp_path: Path, since_minutes: str, bash: str) -> str:
-    binp = _bin(tmp_path)
+def _run(tmp_path: Path, since_minutes: str, bash: str, *job_ids: str, sacct: str = _FAKE_SACCT) -> str:
+    binp = _bin(tmp_path, sacct)
     env = dict(os.environ, PATH=f"{binp}{os.pathsep}{os.environ['PATH']}")
     r = subprocess.run(
-        [bash, str(SCRIPT), "someuser", since_minutes],
+        [bash, str(SCRIPT), "someuser", since_minutes, *job_ids],
         capture_output=True, text=True, encoding="utf-8", env=env,
     )
     assert r.returncode == 0, r.stderr
@@ -82,6 +82,17 @@ def test_finished_window_filters_by_end(tmp_path: Path, bash: str) -> None:
     assert "done|1001|COMPLETED|00:10:00|01:00:00|small|1|2026-10-13T10:00:00|inside_job" in out
     assert "1002" not in out                  # ended 100 min ago -> outside window
     assert "1003" not in out                  # still running (End=Unknown) -> skipped
+
+
+def test_job_ids_replace_the_window(tmp_path: Path, bash: str) -> None:
+    calls = tmp_path / "sacct-args"
+    fake = _FAKE_SACCT + f'echo "$*" > "{calls.as_posix()}"\n'
+    out = _run(tmp_path, "0", bash, "1001", "1002", "1003", sacct=fake)
+    assert "done|1001|" in out and "done|1002|" in out  # however old
+    assert "1003" not in out                            # still running: squeue lists it
+    assert "active|966737" in out
+    args = calls.read_text(encoding="utf-8").split()
+    assert "-S" not in args and args[args.index("-j") + 1] == "1001,1002,1003"
 
 
 def test_since_zero_skips_accounting(tmp_path: Path, bash: str) -> None:

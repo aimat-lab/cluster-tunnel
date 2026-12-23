@@ -25,7 +25,7 @@ The VS Code extension lives in its own repo,
 through the CLI. A change to any of these breaks it, so change them only together
 with the extension:
 
-- the JSON of `status --json`, `jobs --json --since`, `logs --json` and
+- the JSON of `status --json`, `jobs --json --since`, `jobs --json --project`, `logs --json` and
   `info --json`;
 - `login --credentials-stdin`, `login --interactive`, `logout`, `run --`,
   `config --path` and `--version`;

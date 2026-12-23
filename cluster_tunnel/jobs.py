@@ -35,7 +35,7 @@ _CLUSTER_PREFIX = "cluster|"
 class Job:
     """One Slurm job as reported by the probe."""
 
-    source: str  # "active" (live queue) or "done" (recently finished)
+    source: str  # "active" (live queue) or "done" (finished)
     jobid: str
     state: str
     elapsed: str
@@ -124,9 +124,19 @@ def query(spec: ConnSpec, user: str | None, since_minutes: int) -> Overview:
     accounting and returns only the live queue. Raises :class:`RuntimeError` if
     the probe cannot run (e.g. no ``squeue`` on the host).
     """
-    res = ssh.feed_script(
-        spec, SCRIPT_PATH, [user or "", since_minutes], timeout=constants.PROBE_TIMEOUT
-    )
+    return _probe(spec, [user or "", since_minutes])
+
+
+def query_ids(spec: ConnSpec, user: str | None, job_ids: list[str]) -> Overview:
+    """Like :func:`query`, but with the finished jobs among ``job_ids``, however old, in place of a window.
+
+    An array's ID stands for all of its tasks. The live queue is returned whole.
+    """
+    return _probe(spec, [user or "", 0, *job_ids])
+
+
+def _probe(spec: ConnSpec, args: list[object]) -> Overview:
+    res = ssh.feed_script(spec, SCRIPT_PATH, args, timeout=constants.PROBE_TIMEOUT)
     if res.returncode != 0:
         detail = (res.stderr or "").strip() or f"probe exited {res.returncode}"
         raise RuntimeError(detail)
