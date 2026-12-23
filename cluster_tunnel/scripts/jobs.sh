@@ -68,9 +68,10 @@ fi
 # End="Unknown"/"None" means the job has not finished (still running/pending) —
 # squeue already covered it, so skip. Keep only jobs that actually ended at or
 # after the window start: ISO times in one time zone sort as text, which saves
-# starting `date` once per job.
+# starting `date` once per job. JobID, not JobIDRaw: it names an array's task
+# 123_4 as squeue does, which is how its record is found.
 SLURM_TIME_FORMAT=standard sacct -u "$user" -X -n -P -S "$since_iso" \
-      -o End,JobIDRaw,State,Elapsed,Timelimit,Partition,NNodes,Start,JobName 2>/dev/null |
+      -o End,JobID,State,Elapsed,Timelimit,Partition,NNodes,Start,JobName 2>/dev/null |
 while IFS='|' read -r end jobid state elapsed timelimit partition nodes start name; do
     [ -n "$jobid" ] || continue
     case "$end" in ''|Unknown|None) continue ;; esac
