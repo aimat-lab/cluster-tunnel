@@ -208,7 +208,7 @@ def test_jobs_of_a_project(monkeypatch) -> None:
 def test_jobs_of_a_project_rejects(args: tuple[str, ...], message: str) -> None:
     for command in (("jobs", *args), ("jobs", "list", *args)):
         r = _cli(*command)
-        assert r.exit_code == 2 and message in r.output
+        assert r.exit_code == 2 and message in _norm(r)
 
 
 # --- job records and projects ------------------------------------------------------
