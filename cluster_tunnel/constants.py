@@ -34,6 +34,10 @@ DEFAULT_SERVER_ALIVE_COUNT_MAX = 10
 #: a probe that takes longer fails like any other (budget: per ``fail_mode``).
 PROBE_TIMEOUT = 120
 
+#: Characters of arguments per call of a script over the tunnel: its SSH command line must stay under
+#: Windows' 32767-character limit for wsl.exe, and Linux's 128 KiB per argument here and on the cluster.
+MAX_CALL_CHARS = 24_000
+
 #: What to do when a budget probe errors: "closed" blocks, "open" allows.
 DEFAULT_FAIL_MODE = "closed"
 

@@ -92,7 +92,26 @@ of a *single* job as it changes state, use `Monitor` (see
 
 With `--json`, each cluster entry names its `slurm_cluster`: Slurm's own
 `ClusterName`, which jobs see as `SLURM_CLUSTER_NAME` (`null` when unknown or the
-tunnel is down). Each job carries its `record` (see [Job records](#job-records), or
+tunnel is down). A job's fields are strings, as Slurm prints them:
+
+| Field | Meaning |
+|---|---|
+| `source` | `active` (in the queue) or `done` (finished) |
+| `jobid`, `name`, `state`, `partition`, `nodes` | the job; `state` in full, e.g. `CANCELLED by 123` |
+| `elapsed`, `timelimit` | run time and time limit |
+| `submit`, `eligible` | when it was submitted, and when it could start: later than `submit` after a dependency or `--begin` |
+| `start`, `end` | when it ran; `start` of a pending job is Slurm's estimate or `N/A` |
+| `cpus`, `gpus` | the number of CPUs and GPUs over all nodes; `gpus` is `"0"` for a job without one |
+
+Times are the cluster's local time. `submit`, `eligible`, `end`, `cpus` and `gpus` are
+`""` when unknown. For an active job, `eligible` and `gpus` come from `sacct`, so
+`--since 0` leaves them empty; `gpus` is also empty until the job has its GPUs.
+
+`accounting_error` of a cluster entry says why finished jobs are missing or incomplete,
+e.g. because `sacct` failed; the active jobs are still listed. It is `null` when they were
+read or not asked for (`--since 0`).
+
+Each job also carries its `record` (see [Job records](#job-records), or
 `null`; the tasks of an array share the array's record, unless `jobs edit` gave
 a task its own), and each cluster entry lists `records_without_job`: records written or
 changed in the window whose job is no longer listed. `records_error` reports a

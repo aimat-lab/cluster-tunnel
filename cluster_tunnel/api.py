@@ -154,6 +154,8 @@ class ClusterJobs:
     cluster: str
     live: bool
     error: Optional[str] = None
+    #: Why finished jobs are missing or incomplete; the active jobs are listed all the same.
+    accounting_error: Optional[str] = None
     jobs: list[Job] = field(default_factory=list)
     #: Slurm's ``ClusterName``, which jobs see as ``SLURM_CLUSTER_NAME``; ``None`` if unknown.
     slurm_cluster: Optional[str] = None
@@ -174,6 +176,7 @@ class ClusterJobs:
             "slurm_cluster": self.slurm_cluster,
             "live": self.live,
             "error": self.error,
+            "accounting_error": self.accounting_error,
             "jobs": [job.as_dict() for job in self.jobs],
         }
         if self.records is None and self.records_error is None:
@@ -1069,7 +1072,8 @@ def jobs(
     On each cluster with a live tunnel a bundled read-only probe lists the
     running and pending jobs and those that finished within ``since_minutes``
     (``0``: active jobs only). A cluster whose tunnel is down is reported, never
-    logged in to; a probe that fails is reported in ``error``.
+    logged in to; a probe that fails is reported in ``error``, and finished jobs
+    that Slurm's accounting could not give in ``accounting_error``.
 
     ``with_records`` also reads the job records (one more call per cluster, on
     clusters that keep them): those of the listed jobs and those written within
@@ -1102,6 +1106,7 @@ def jobs(
                 overview = jobs_mod.query(spec, entry.user, since_minutes)
                 item.slurm_cluster = overview.slurm_cluster
                 item.jobs = overview.jobs
+                item.accounting_error = overview.accounting_error
             except Exception as exc:  # noqa: BLE001 — surface, don't abort the sweep
                 item.error = str(exc)
         if with_records and item.live and item.error is None and entry.job_records:
@@ -1124,6 +1129,7 @@ def _add_project_jobs(
     in_project = {key: record for key, record in records.items() if records_mod.is_in_project(record.project, project)}
     overview = jobs_mod.query_ids(spec, user, [job_id for job_id in in_project if records_mod.is_job_id(job_id)])
     item.slurm_cluster = overview.slurm_cluster
+    item.accounting_error = overview.accounting_error
     # Looked up in all records: a task moved to another project must not count by its array's record.
     item.jobs = [job for job in overview.jobs if records_mod.key_in(records, job.jobid) in in_project]
     if with_records:

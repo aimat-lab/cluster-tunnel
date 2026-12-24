@@ -186,7 +186,7 @@ def test_jobs_of_a_project(monkeypatch) -> None:
     def fake_query_ids(spec, user, job_ids):
         asked.append((spec.name, user, job_ids))
         listed = ["7", "8", "20_0", "20_1", "99"]  # 99 is in the queue but not in the project
-        return Overview("haic", [Job("done", i, "COMPLETED", "0:01", "1:00", "cpu", "1", "N/A", "j.sh") for i in listed])
+        return Overview("haic", [Job("done", i, "COMPLETED", "0:01", "1:00", "cpu", "1", "N/A", "j.sh") for i in listed], "sacct failed")
 
     monkeypatch.setattr("cluster_tunnel.jobs.query_ids", fake_query_ids)
     r = _cli("jobs", "list", "--project", " htfm/ ", "--json")
@@ -197,6 +197,7 @@ def test_jobs_of_a_project(monkeypatch) -> None:
     [cluster] = [entry for entry in entries if entry["cluster"] == "c"]
     assert [(job["jobid"], job["record"]["job_id"]) for job in cluster["jobs"]] == [("7", "7"), ("8", "8"), ("20_0", "20")]
     assert [record["job_id"] for record in cluster["records_without_job"]] == ["30"]
+    assert cluster["accounting_error"] == "sacct failed"
     assert asked == [("c", "u", ["7", "8", "20", "30"])] * 2
 
 

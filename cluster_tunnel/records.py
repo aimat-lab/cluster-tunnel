@@ -35,10 +35,6 @@ SCRIPT_PATH = Path(__file__).parent / "scripts" / "records.sh"
 
 SCHEMA_VERSION = 1
 
-#: Characters of records per ``update`` call: its SSH command line must stay under
-#: Windows' 32767-character limit for wsl.exe, and Linux's 128 KiB per argument on the cluster.
-_UPDATE_BATCH_CHARS = 24_000
-
 #: A job's ID as records are keyed: ``51319``, or ``51319_4`` for one task of an array.
 _JOB_ID = re.compile(r"\d+(?:_\d+)?")
 
@@ -316,22 +312,13 @@ def update_many(spec: ConnSpec, records: list[tuple[dict[str, Any], str]]) -> Up
 
 
 def _update_batches(records: list[tuple[dict[str, Any], str]]) -> list[list[str]]:
-    """``[job_id, version, base64 record, ...]`` lists of at most ``_UPDATE_BATCH_CHARS`` each, or one record if it is longer."""
-    batches: list[list[str]] = []
-    batch: list[str] = []
-    batch_chars = 0
+    """``[job_id, version, base64 record, ...]`` lists, one per ``update`` call."""
+    triples: list[list[str]] = []
     for record, version in records:
         document = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
-        triple = [str(record["job_id"]), version, base64.b64encode(document.encode("utf-8")).decode("ascii")]
-        triple_chars = sum(len(part) + 1 for part in triple)
-        if batch and batch_chars + triple_chars > _UPDATE_BATCH_CHARS:
-            batches.append(batch)
-            batch, batch_chars = [], 0
-        batch += triple
-        batch_chars += triple_chars
-    if batch:
-        batches.append(batch)
-    return batches
+        payload = base64.b64encode(document.encode("utf-8")).decode("ascii")
+        triples.append([str(record["job_id"]), version, payload])
+    return ssh.argument_batches(triples)
 
 
 def read(spec: ConnSpec, job_id: str) -> Stored:
@@ -347,8 +334,14 @@ def read_many(spec: ConnSpec, job_ids: list[str]) -> list[Stored]:
 
 
 def list_recent(spec: ConnSpec, since_minutes: int, job_ids: list[str]) -> list[JobRecord]:
-    """Records written in the last ``since_minutes`` minutes, plus those of ``job_ids``."""
-    return _read(spec, ["list", since_minutes, *job_ids])
+    """Records written in the last ``since_minutes`` minutes, plus those of ``job_ids``, however many."""
+    if sum(len(job_id) + 1 for job_id in job_ids) <= constants.MAX_CALL_CHARS:
+        return _read(spec, ["list", since_minutes, *job_ids])
+    # Too many to name on one command line, so pick them out of all records.
+    wanted = set(job_ids)
+    in_window = _read(spec, ["list", since_minutes])
+    of_jobs = [record for record in list_all(spec) if record.job_id in wanted]
+    return list({record.job_id: record for record in in_window + of_jobs}.values())
 
 
 def list_all(spec: ConnSpec) -> list[JobRecord]:

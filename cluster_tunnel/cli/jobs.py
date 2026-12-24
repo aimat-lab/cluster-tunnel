@@ -233,6 +233,12 @@ class JobsCommandsMixin:
                 )
                 continue
 
+            if r["accounting_error"]:
+                cons.print(
+                    f"[bold cyan]{name}[/bold cyan]  "
+                    f"[yellow]finished jobs missing or incomplete: {escape(r['accounting_error'])}[/yellow]"
+                )
+
             jobs = r["jobs"]
             active = sum(1 for j in jobs if j["source"] == "active")
             done = len(jobs) - active
