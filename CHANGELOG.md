@@ -5,6 +5,29 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0] - 2026-12-24
+
+### Added
+
+- **`jobs --project X` lists every job of a project**, however old, with those of the
+  projects nested in it. It finds them by their records instead of a time window. The
+  skill, now version 1.1.0, documents it.
+- **`jobs --json` gives five more fields per job**: `submit`, `eligible`, `end`, `cpus` and
+  `gpus`, all strings and `""` when unknown. With them a front end can compute GPU hours and
+  queue waits. `Job` in the Python API has them too.
+- `jobs` says when Slurm's accounting failed, so finished jobs are missing: in
+  `accounting_error` of each cluster (`--json`) and in a line above the table. Until now it
+  looked as if no job had finished.
+
+### Fixed
+
+- `jobs` reports a cluster whose `squeue` fails, e.g. because the controller does not answer,
+  in its `error`. Until now it showed no active jobs.
+- `jobs` names a finished array task `123_4`, as it does while the task runs, instead of by
+  its raw ID. The task now shows its record.
+- `jobs --json` no longer fails when the window lists more than about 14,000 jobs. Their IDs
+  did not fit on one command line; ctun now reads all records instead.
+
 ## [0.11.0] - 2026-12-21
 
 ### Added

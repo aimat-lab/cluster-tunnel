@@ -475,7 +475,7 @@ def test_status_json_always_includes_target_unit_limit(tmp_path: Path, monkeypat
 # --- jobs overview -------------------------------------------------------------
 
 
-def _patch_jobs(monkeypatch, *, live=True, jobs=None, error=None) -> None:
+def _patch_jobs(monkeypatch, *, live=True, jobs=None, error=None, accounting_error=None) -> None:
     """Isolate `jobs` from real ssh: stub conn_spec/is_live and jobs.query."""
     monkeypatch.setattr("cluster_tunnel.ssh.conn_spec", lambda config, name: object())
     monkeypatch.setattr("cluster_tunnel.ssh.is_live", lambda spec: live)
@@ -485,7 +485,7 @@ def _patch_jobs(monkeypatch, *, live=True, jobs=None, error=None) -> None:
 
         if error is not None:
             raise RuntimeError(error)
-        return Overview("haic", jobs or [])
+        return Overview("haic", jobs or [], accounting_error)
 
     monkeypatch.setattr("cluster_tunnel.jobs.query", fake_query)
     monkeypatch.setattr("cluster_tunnel.records.list_recent", lambda spec, since, ids: [])
@@ -519,7 +519,8 @@ def test_jobs_json_shape(tmp_path: Path, monkeypatch) -> None:
 
     _cfg(tmp_path, monkeypatch)
     _patch_jobs(monkeypatch, jobs=[
-        Job("done", "960652", "CANCELLED by 30927", "01:56:26", "07:00:00", "booster", "1", "2026-10-13T12:00:00", "r.sh"),
+        Job("done", "960652", "CANCELLED by 30927", "01:56:26", "07:00:00", "booster", "1", "2026-10-13T12:00:00", "r.sh",
+            submit="2026-10-13T08:00:00", eligible="2026-10-13T09:00:00", end="2026-10-13T13:56:26", cpus="8", gpus="4"),
     ])
     r = CliRunner().invoke(cli, ["-t", "localhost", "jobs", "--since", "2h", "--json"])
     assert r.exit_code == 0
@@ -531,6 +532,10 @@ def test_jobs_json_shape(tmp_path: Path, monkeypatch) -> None:
     assert job["jobid"] == "960652"
     assert job["state"] == "CANCELLED by 30927"  # full raw state kept in JSON
     assert job["start"] == "2026-10-13T12:00:00"
+    assert (job["submit"], job["eligible"], job["end"]) == (
+        "2026-10-13T08:00:00", "2026-10-13T09:00:00", "2026-10-13T13:56:26"
+    )
+    assert (job["cpus"], job["gpus"]) == ("8", "4")
 
 
 def test_jobs_query_error_is_surfaced_not_fatal(tmp_path: Path, monkeypatch) -> None:
@@ -539,6 +544,26 @@ def test_jobs_query_error_is_surfaced_not_fatal(tmp_path: Path, monkeypatch) -> 
     r = CliRunner().invoke(cli, ["-t", "localhost", "jobs"])
     assert r.exit_code == 0
     assert "could not query jobs" in _norm(r)
+
+
+def test_jobs_shows_an_accounting_error_and_still_lists_the_active_jobs(tmp_path: Path, monkeypatch) -> None:
+    import json
+
+    from cluster_tunnel.jobs import Job
+
+    _cfg(tmp_path, monkeypatch)
+    active = Job("active", "101", "RUNNING", "1:00", "2:00:00", "gpu", "1", "N/A", "train")
+    _patch_jobs(monkeypatch, jobs=[active], accounting_error="sacct: error: [too wide]")
+    out = _norm(CliRunner().invoke(cli, ["-t", "localhost", "jobs"]))
+    assert "finished jobs missing or incomplete: sacct: error: [too wide]" in out and "101" in out
+
+    [entry] = json.loads(CliRunner().invoke(cli, ["-t", "localhost", "jobs", "--json"]).output)["clusters"]
+    assert entry["accounting_error"] == "sacct: error: [too wide]"
+    assert entry["error"] is None and [job["jobid"] for job in entry["jobs"]] == ["101"]
+
+    _patch_jobs(monkeypatch, jobs=[active])
+    [entry] = json.loads(CliRunner().invoke(cli, ["-t", "localhost", "jobs", "--json"]).output)["clusters"]
+    assert entry["accounting_error"] is None
 
 
 def test_jobs_rejects_bad_since(tmp_path: Path, monkeypatch) -> None:

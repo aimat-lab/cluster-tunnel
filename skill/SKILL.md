@@ -13,7 +13,7 @@ description: >-
   through Slurm).
 allowed-tools: Bash(ctun *), Bash(uv run ctun *)
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Working on HPC clusters with `ctun`
