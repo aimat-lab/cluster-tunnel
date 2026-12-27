@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A failed login says why**: with `login -i` and `--credentials-stdin`, the error names a
+  rejected OTP or password, an unknown or unreachable host, an untrusted host key or a
+  timeout, in place of "failed or timed out". Anything else shows ssh's last line.
 - Windows support, through WSL 2, is no longer experimental.
 
 ### Fixed

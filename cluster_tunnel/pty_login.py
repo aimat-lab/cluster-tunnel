@@ -36,6 +36,17 @@ PASSWORD_KEYS = (
 )
 PROMPT_KEYS = OTP_KEYS + PASSWORD_KEYS
 
+# How a login attempt ended.
+LIVE = "live"
+OTP_REJECTED = "otp-rejected"
+PASSWORD_REJECTED = "password-rejected"
+OTP_MISSING = "otp-missing"
+PASSWORD_MISSING = "password-missing"
+NEVER_ASKED = "never-asked"  # timed out before any prompt
+TIMED_OUT = "timed-out"  # timed out after an answer
+SSH_EXITED = "ssh-exited"  # before any answer
+SSH_EXITED_AFTER_ANSWER = "ssh-exited-after-answer"
+
 
 def looks_like_prompt(buf: bytes) -> bool:
     low = buf.lower()
@@ -57,6 +68,17 @@ def classify_prompt(buf: bytes) -> str | None:
     return None
 
 
+def refusal(asked: str, answered: list[str]) -> str | None:
+    """How a login ends when the server asks for ``asked`` after the secrets ``answered``.
+
+    ``None`` if it was not asked before. Otherwise the last answer was rejected: this
+    assumes a server that judges each answer before it asks for the next, as haicore does.
+    """
+    if asked not in answered:
+        return None
+    return OTP_REJECTED if answered[-1] == "otp" else PASSWORD_REJECTED
+
+
 def is_live(check_argv: list[str]) -> bool:
     """True if the master answers ``check_argv`` (an ``ssh -O check`` command)."""
     try:
@@ -73,8 +95,8 @@ def login(
     otp: str | None,
     timeout: float,
     verbose: int = 0,
-) -> tuple[bool, bytes]:
-    """Run ``master_argv`` in a pty, answering its prompts; return (live, transcript).
+) -> tuple[str, bytes]:
+    """Run ``master_argv`` in a pty, answering its prompts; return (ending, transcript).
 
     Only the unfinished last line of output can be a prompt, and only once the
     output pauses: prompts have no trailing newline and are followed by
@@ -82,7 +104,8 @@ def login(
     classified by its wording (:func:`classify_prompt`) and answered with the
     matching secret, at most once. A prompt asked again (the answer was
     rejected), or one for a secret we don't have, ends the attempt at once
-    instead of waiting out ``timeout``. ``transcript`` is everything the master
+    instead of waiting out ``timeout``. ``ending`` is :data:`LIVE` or one of the
+    other endings above. ``transcript`` is everything the master
     printed, plus ssh's ``-v`` log when ``verbose``, for diagnostics.
     """
     # Imported here, not at module level: `pty` needs termios, which Windows
@@ -99,7 +122,8 @@ def login(
         master_argv = [master_argv[0], "-E", log_path, *master_argv[1:]]
 
     secrets = {"password": password, "otp": otp}
-    sent = {"password": False, "otp": False}
+    answered: list[str] = []
+    ending = SSH_EXITED
 
     pid, fd = pty.fork()
     if pid == 0:  # child: become the ssh master, attached to the pty
@@ -145,19 +169,29 @@ def login(
                         continue
                 except (OSError, ValueError):
                     break
-                if sent[kind] or not secrets.get(kind):
-                    break  # asked again, or for a secret we lack: this login can't succeed
+                refused = refusal(kind, answered)
+                if refused:
+                    ending = refused
+                    break
+                if not secrets.get(kind):
+                    ending = OTP_MISSING if kind == "otp" else PASSWORD_MISSING
+                    break
                 try:
                     os.write(fd, secrets[kind].encode() + b"\n")
                 except OSError:
                     break
-                sent[kind] = True
+                answered.append(kind)
                 buf = b""  # start fresh so the next prompt is classified alone
+        else:
+            ending = TIMED_OUT if answered else NEVER_ASKED
     finally:
         try:
             os.close(fd)
         except OSError:
             pass
+
+    if ending == SSH_EXITED and answered:
+        ending = SSH_EXITED_AFTER_ANSWER
 
     # brief grace for the backgrounded master to register on the socket
     live = is_live(check_argv)
@@ -183,7 +217,7 @@ def login(
             os.unlink(log_path)  # the master keeps writing to it; that's fine unlinked
         except OSError:
             pass
-    return live, transcript
+    return LIVE if live else ending, transcript
 
 
 def main(payload: str) -> int:
@@ -191,12 +225,14 @@ def main(payload: str) -> int:
 
     ``payload`` is base64-encoded JSON of :func:`login`'s arguments. It travels
     inside the program text on stdin, so the secrets never appear in argv or the
-    environment. With ``verbose`` set, a failed login's transcript (including
-    ssh's diagnostics) goes to stderr.
+    environment. A failed login's ending goes to stdout and its transcript
+    (with ``verbose``, including ssh's diagnostics) to stderr.
     """
     args = json.loads(base64.b64decode(payload))
-    live, transcript = login(**args)
-    if not live and args.get("verbose") and transcript:
-        sys.stderr.buffer.write(transcript)
-        sys.stderr.flush()
-    return 0 if live else 1
+    ending, transcript = login(**args)
+    if ending == LIVE:
+        return 0
+    print(ending)
+    sys.stderr.buffer.write(transcript)
+    sys.stderr.flush()
+    return 1

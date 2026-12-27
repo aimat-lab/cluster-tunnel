@@ -27,7 +27,8 @@ from dataclasses import dataclass
 from importlib import resources
 from typing import Optional
 
-from cluster_tunnel import ssh, windows_host, wsl
+from cluster_tunnel import login_failure, ssh, windows_host, wsl
+from cluster_tunnel.login_failure import FailedLogin
 from cluster_tunnel.ssh import ConnSpec
 
 # Renders a throwaway window; exits 0 only if this interpreter's Tk works here.
@@ -270,15 +271,14 @@ def open_with_password(
     otp: Optional[str],
     timeout: int,
     verbose: int = 0,
-) -> tuple[bool, str]:
+) -> Optional[FailedLogin]:
     """Open the SSH master in a pty, answering the password and OTP prompts.
 
     The prompt-answering loop lives in :mod:`cluster_tunnel.pty_login`. It runs
     in-process here, or inside WSL on Windows, next to the ssh it drives.
-    Returns whether the tunnel is live and, if it isn't, ssh's lines about a
-    refused host key, or with ``verbose`` > 0 all its diagnostics (empty when
-    ssh said nothing worth showing), with the password and OTP masked in case
-    the server echoed one.
+    Returns ``None`` when the tunnel is live, else why it isn't. The failure's
+    diagnostics are ssh's lines about a refused host key, or with ``verbose`` > 0
+    all its output. The password and OTP are masked in case the server echoed one.
     """
     from cluster_tunnel import pty_login
 
@@ -286,34 +286,28 @@ def open_with_password(
     master = ssh.open_master_argv(spec, verbose)
     check = ssh.check_argv(spec)
     if wsl.enabled():
-        live, trouble = _login_in_wsl(spec, master, check, password, otp, timeout, verbose)
+        try:
+            ending, output = _login_in_wsl(spec, master, check, password, otp, timeout, verbose)
+        except (OSError, subprocess.TimeoutExpired):
+            return FailedLogin("WSL did not finish the login.")
     else:
-        live, transcript = pty_login.login(master, check, password, otp, timeout, verbose)
-        trouble = "" if live else _trouble(transcript.decode("utf-8", "replace"), verbose)
+        ending, transcript = pty_login.login(master, check, password, otp, timeout, verbose)
+        output = transcript.decode("utf-8", "replace")
+    if ending == pty_login.LIVE:
+        return None
     for secret in (password, otp):
         if secret:
-            trouble = trouble.replace(secret, "***")
-    return live, trouble
+            output = output.replace(secret, "***")
+    reason = login_failure.explain(spec.name, ending, output, timeout)
+    return FailedLogin(reason, output if verbose else _host_key_lines(output))
 
 
-#: What ssh says when it refuses the server's host key.
-_HOST_KEY_TROUBLE = (
-    "REMOTE HOST IDENTIFICATION HAS CHANGED",
-    "Offending",
-    "host key is known for",
-    "Host key verification failed",
-)
-
-
-def _trouble(output: str, verbose: int) -> str:
-    """After a failed login: all of ssh's output with ``verbose``, otherwise only
-    its lines about a refused host key, which no retry with a password fixes."""
-    if not verbose:
-        output = "".join(
-            line for line in output.splitlines(keepends=True)
-            if any(words in line for words in _HOST_KEY_TROUBLE)
-        )
-    return output
+def _host_key_lines(output: str) -> str:
+    """ssh's lines about a refused host key, which no retry with a password fixes."""
+    return "".join(
+        line for line in output.splitlines(keepends=True)
+        if any(words in line for words in login_failure.HOST_KEY_TROUBLE)
+    )
 
 
 def _login_in_wsl(
@@ -324,8 +318,8 @@ def _login_in_wsl(
     otp: Optional[str],
     timeout: int,
     verbose: int,
-) -> tuple[bool, str]:
-    """Run :mod:`cluster_tunnel.pty_login` inside WSL via ``python3 -I -``.
+) -> tuple[str, str]:
+    """Run :mod:`cluster_tunnel.pty_login` inside WSL via ``python3 -I -``; return (ending, output).
 
     cluster_tunnel isn't installed in WSL, so the module's source is streamed on
     stdin with a call to its ``main()`` appended. The secrets ride base64-encoded
@@ -334,6 +328,8 @@ def _login_in_wsl(
     working directory (the user's project, translated) off ``sys.path``, so a
     module planted there can't run before the secrets are decoded.
     """
+    from cluster_tunnel import pty_login
+
     payload = json.dumps(
         {
             "master_argv": master,
@@ -347,13 +343,10 @@ def _login_in_wsl(
     encoded = base64.b64encode(payload.encode("utf-8")).decode("ascii")
     source = resources.files("cluster_tunnel").joinpath("pty_login.py").read_text(encoding="utf-8")
     program = f"{source}\nraise SystemExit(main({encoded!r}))\n"
-    try:
-        res = wsl.run(
-            ["python3", "-I", "-"], spec.wsl_distro, stdin=program.encode("utf-8"),
-            timeout=timeout + 60,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False, ""
+    res = wsl.run(
+        ["python3", "-I", "-"], spec.wsl_distro, stdin=program.encode("utf-8"),
+        timeout=timeout + 60,
+    )
     if res.returncode == 0:
-        return True, ""
-    return False, _trouble(res.stderr or "", verbose)
+        return pty_login.LIVE, ""
+    return (res.stdout or "").strip(), res.stderr or ""

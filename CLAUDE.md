@@ -67,6 +67,8 @@ with the extension:
 - `pty_login.py` — the pty loop that types the password/OTP at ssh's prompts.
   **Standard library only**: on Windows its source is streamed to `python3 -I -`
   inside WSL, where `cluster_tunnel` isn't installed.
+- `login_failure.py` — why such a login failed, in one sentence, from how the pty loop
+  ended and what ssh printed.
 - `config.py` — pydantic models + loading/validation of the YAML config.
 - `configedit.py` — changes to an existing config (`note`, `config --migrate`,
   `hostkey --pin`, `add`, `remove`): line-level edits verified by re-parsing;

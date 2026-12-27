@@ -136,8 +136,8 @@ def test_login_runs_driver_in_process_off_windows(monkeypatch) -> None:
     calls: list = []
     monkeypatch.setattr(wsl, "enabled", lambda: False)
     _stub_ssh(monkeypatch, ["ssh", "-M"], ["ssh", "-O", "check"])
-    monkeypatch.setattr(pty_login, "login", lambda *a: calls.append(a) or (True, b""))
-    assert popup.open_with_password(_spec(), "pw", "123", timeout=5) == (True, "")
+    monkeypatch.setattr(pty_login, "login", lambda *a: calls.append(a) or (pty_login.LIVE, b""))
+    assert popup.open_with_password(_spec(), "pw", "123", timeout=5) is None
     assert calls == [(["ssh", "-M"], ["ssh", "-O", "check"], "pw", "123", 5, 0)]
 
 
@@ -151,7 +151,7 @@ def test_windows_login_streams_driver_with_secrets_off_argv(monkeypatch) -> None
     monkeypatch.setattr(wsl, "enabled", lambda: True)
     monkeypatch.setattr(wsl, "run", fake_run)
     _stub_ssh(monkeypatch, ["ssh", "-M"], ["ssh", "-O", "check"])
-    assert popup.open_with_password(_spec(), "s3cret", "123456", timeout=5) == (True, "")
+    assert popup.open_with_password(_spec(), "s3cret", "123456", timeout=5) is None
 
     assert seen["argv"] == ["python3", "-I", "-"] and seen["distro"] == "Ubuntu"
     program = seen["stdin"].decode("utf-8")
@@ -167,14 +167,17 @@ def test_windows_login_program_works_end_to_end(monkeypatch, fake_master) -> Non
     # through wsl.exe, against the fake master.
     def local_run(argv, distro=None, *, stdin=b"", timeout=None):
         res = subprocess.run([sys.executable, *argv[1:]], input=stdin, capture_output=True, timeout=timeout)
-        return subprocess.CompletedProcess(argv, res.returncode, "", res.stderr.decode())
+        return subprocess.CompletedProcess(argv, res.returncode, res.stdout.decode(), res.stderr.decode())
 
     master, check, marker = fake_master
     monkeypatch.setattr(wsl, "enabled", lambda: True)
     monkeypatch.setattr(wsl, "run", local_run)
     _stub_ssh(monkeypatch, master, check)
-    assert popup.open_with_password(_spec(), "s3cret", "123456", timeout=20) == (True, "")
+    assert popup.open_with_password(_spec(), "s3cret", "123456", timeout=20) is None
     assert marker.exists()
+    marker.unlink()
+    failure = popup.open_with_password(_spec(), "s3cret", "000000", timeout=20)
+    assert failure and failure.reason.startswith("k rejected the OTP.")
 
 
 _REFUSED_KEY = (
@@ -196,37 +199,37 @@ _REFUSED_KEY = (
 def test_a_failed_login_names_a_refused_host_key_even_without_v(monkeypatch, transcript, shown) -> None:
     monkeypatch.setattr(wsl, "enabled", lambda: False)
     _stub_ssh(monkeypatch, ["ssh", "-M"], ["ssh", "-O", "check"])
-    monkeypatch.setattr(pty_login, "login", lambda *a: (False, transcript))
-    live, trouble = popup.open_with_password(_spec(), "pw", None, timeout=5)
-    assert not live
+    monkeypatch.setattr(pty_login, "login", lambda *a: (pty_login.SSH_EXITED, transcript))
+    failure = popup.open_with_password(_spec(), "pw", None, timeout=5)
+    assert failure
     for words in shown:
-        assert words in trouble
-    assert "eavesdropping" not in trouble and "Permission denied" not in trouble
+        assert words in failure.diagnostics
+    assert "eavesdropping" not in failure.diagnostics and "Permission denied" not in failure.diagnostics
     if not shown:
-        assert trouble == ""
+        assert failure.diagnostics == ""
 
 
 def test_a_failed_verbose_login_still_shows_everything(monkeypatch) -> None:
     monkeypatch.setattr(wsl, "enabled", lambda: False)
     _stub_ssh(monkeypatch, ["ssh", "-M"], ["ssh", "-O", "check"])
-    monkeypatch.setattr(pty_login, "login", lambda *a: (False, b"debug1: Reading configuration\r\nPermission denied\r\n"))
-    live, trouble = popup.open_with_password(_spec(), "pw", None, timeout=5, verbose=1)
-    assert not live and "Permission denied" in trouble
+    monkeypatch.setattr(pty_login, "login", lambda *a: (pty_login.SSH_EXITED, b"debug1: Reading configuration\r\nPermission denied\r\n"))
+    failure = popup.open_with_password(_spec(), "pw", None, timeout=5, verbose=1)
+    assert failure and "Permission denied" in failure.diagnostics
 
 
 def test_a_failed_login_in_wsl_says_why(monkeypatch) -> None:
     monkeypatch.setattr(wsl, "enabled", lambda: True)
     monkeypatch.setattr(wsl, "run", lambda argv, distro=None, *, stdin=b"", timeout=None:
-                        subprocess.CompletedProcess(argv, 1, "", _REFUSED_KEY.decode()))
+                        subprocess.CompletedProcess(argv, 1, "ssh-exited\n", _REFUSED_KEY.decode()))
     _stub_ssh(monkeypatch, ["ssh", "-M"], ["ssh", "-O", "check"])
-    live, trouble = popup.open_with_password(_spec(), "pw", None, timeout=5)
-    assert not live and "Host key verification failed." in trouble
+    failure = popup.open_with_password(_spec(), "pw", None, timeout=5)
+    assert failure and "Host key verification failed." in failure.diagnostics
 
 
 def test_a_failed_login_masks_an_echoed_secret(monkeypatch) -> None:
     monkeypatch.setattr(wsl, "enabled", lambda: False)
     _stub_ssh(monkeypatch, ["ssh", "-M"], ["ssh", "-O", "check"])
-    monkeypatch.setattr(pty_login, "login", lambda *a: (False, b"password: s3cret\r\ncode: 998877\r\nPermission denied\r\n"))
-    live, trouble = popup.open_with_password(_spec(), "s3cret", "998877", timeout=5, verbose=1)
-    assert not live and "Permission denied" in trouble
-    assert "s3cret" not in trouble and "998877" not in trouble
+    monkeypatch.setattr(pty_login, "login", lambda *a: (pty_login.SSH_EXITED, b"password: s3cret\r\ncode: 998877\r\nPermission denied\r\n"))
+    failure = popup.open_with_password(_spec(), "s3cret", "998877", timeout=5, verbose=1)
+    assert failure and "Permission denied" in failure.diagnostics
+    assert "s3cret" not in failure.diagnostics and "998877" not in failure.diagnostics

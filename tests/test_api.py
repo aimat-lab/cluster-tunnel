@@ -377,7 +377,7 @@ def test_interactive_login_result(cfg: Path, monkeypatch) -> None:
     _live(monkeypatch, False)
     monkeypatch.setattr(popup, "gui_available", lambda: True)
     monkeypatch.setattr(popup, "prompt_credentials", lambda *a: popup.Credentials("pw", "1", -1))
-    monkeypatch.setattr(popup, "open_with_password", lambda *a: (True, ""))
+    monkeypatch.setattr(popup, "open_with_password", lambda *a: None)
     result = api.login("c", interactive=True)
     assert result.interactive and not result.already_live
     assert result.session["limit"] is None  # a negative limit means unguarded
@@ -603,10 +603,10 @@ def _otp_cluster(cfg: Path) -> None:
         "    host: h\n", "    host: h\n    requires_otp: true\n", 1), encoding="utf-8")
 
 
-def _pty(monkeypatch, live: bool = True, trouble: str = "") -> list:
+def _pty(monkeypatch, failure: popup.FailedLogin | None = None) -> list:
     seen: list = []
     monkeypatch.setattr(popup, "open_with_password",
-                        lambda spec, pw, otp, timeout, verbose: seen.append((pw, otp)) or (live, trouble))
+                        lambda spec, pw, otp, timeout, verbose: seen.append((pw, otp)) or failure)
     return seen
 
 
@@ -649,10 +649,11 @@ def test_the_credentials_limit_stands_in_for_the_argument(cfg: Path, monkeypatch
 
 def test_a_failed_credentials_login_says_why_and_names_no_secret(cfg: Path, monkeypatch) -> None:
     _live(monkeypatch, False)
-    _pty(monkeypatch, live=False, trouble="Host key verification failed.\n")
+    _pty(monkeypatch, popup.FailedLogin("c rejected the OTP.", "Host key verification failed.\n"))
     with pytest.raises(api.LoginError) as caught:
         api.login("c", credentials=api.Credentials("s3cret-pw", "998877"))
     text = f"{caught.value!s} {caught.value!r} {caught.value.args!r} {caught.value.diagnostics}"
+    assert str(caught.value) == "c rejected the OTP."
     assert caught.value.ssh_failed
     assert caught.value.diagnostics == "Host key verification failed."
     assert "s3cret-pw" not in text and "998877" not in text

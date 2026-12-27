@@ -21,7 +21,7 @@ def _patch_login(tmp_path: Path, monkeypatch) -> list:
 
     def fake_login(spec, password, otp, timeout, verbose=0):
         logins.append((password, otp))
-        return True, ""
+        return None
 
     monkeypatch.setattr(popup, "open_with_password", fake_login)
     monkeypatch.setattr(popup, "prompt_credentials", lambda *a, **k: (_ for _ in ()).throw(AssertionError("popup")))

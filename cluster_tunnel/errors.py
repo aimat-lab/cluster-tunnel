@@ -90,6 +90,8 @@ class BudgetGuardError(BudgetBlocked):
 class LoginError(ClusterTunnelError):
     """A login could not open the tunnel, or was cancelled.
 
+    After a login with a password, the message names the reason: a rejected OTP or
+    password, an unreachable host, a refused host key, a timeout, or ssh's last words.
     ``ssh_failed`` is true when ssh itself failed, where its own diagnostics
     (``verbose`` > 0) say why; with ``verbose`` they are in ``diagnostics``.
     After a login with a password, ``diagnostics`` also names a refused host

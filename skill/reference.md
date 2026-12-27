@@ -535,7 +535,9 @@ scraping the rendered tables/panels.
 | `No live tunnel for '<cluster>'` | The tunnel dropped or was never opened. | Ask the user to `login --interactive`. Don't work around it. |
 | `Submission blocked … budget exhausted` | The session's compute budget is spent. | Stop. Tell the user. Don't retry or bypass. |
 | `Submission blocked … fail_mode closed` | The budget script errored and the cluster fails closed. | Report it; the budget probe is broken, not the job. |
-| Interactive login `failed or timed out` | Nobody filled the popup, or auth failed. | Ask the user to retry; add `-v` for ssh diagnostics. |
+| Login: `rejected the OTP`, `rejected the password`, `denied the login` | The server refused what the user typed. | Tell the user the reason and ask them to retry. |
+| Login: `does not answer`, `host name … was not found` | No connection: the user is not on a network the cluster trusts, or the cluster is down. | Ask the user to connect to a trusted network; if they are on one, try again later. |
+| Login: `is down`, `did not reject your login, but closed the connection`, `did not finish the login` | The cluster probably has a problem. | Tell the user; try again later. |
 | `No display for the login dialog` | No GUI available for the popup. | Ask the user to run plain `ctun -t <cluster> login` in a terminal. |
 | `hostkey`: `DIFFERENT from the pinned key`, or login: `Host key verification failed` | The server presents another key than the pinned one: re-keyed, or someone in between. | Stop. Tell the user; only they re-pin, after checking the published fingerprint. |
 | `hostkey --pin --expect`: exit 14, `host_key_mismatch` | The server presents another key than the published fingerprint. | Stop. Tell the user; don't pin it some other way. |

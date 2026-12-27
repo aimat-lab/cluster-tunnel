@@ -497,7 +497,6 @@ def login(
             if credentials is None:
                 raise LoginError("Login cancelled.", cluster)
             chosen_limit = credentials.limit
-            failed = f"Interactive login to '{cluster}' failed or timed out."
         else:
             # As the dialog: the password is required, the OTP advisory (some
             # sites skip it from a trusted network).
@@ -505,14 +504,14 @@ def login(
                 raise LoginError(f"'{cluster}' requires a password.", cluster)
             if limit is None and credentials.limit is not None:
                 chosen_limit = credentials.limit
-            failed = f"Login to '{cluster}' with the given credentials failed or timed out."
         try:
-            live, trouble = popup.open_with_password(
+            failure = popup.open_with_password(
                 spec, credentials.password, credentials.otp or None, timeout, verbose)
         except wsl.WslError as exc:
             raise LoginError(str(exc), cluster) from exc
-        if not live:
-            raise LoginError(failed, cluster, ssh_failed=True, diagnostics=trouble.strip() or None)
+        if failure is not None:
+            raise LoginError(
+                failure.reason, cluster, ssh_failed=True, diagnostics=failure.diagnostics.strip() or None)
     else:
         try:
             rc = ssh.open_master(spec, verbose)

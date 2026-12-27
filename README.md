@@ -669,8 +669,9 @@ except api.BudgetBlocked as exc:  # BudgetExhausted or BudgetGuardError
 A program with its own login prompt (a window's masked field) hands the secrets
 straight to ssh; `Credentials` never prints them, and a cluster that requires a password
 refuses the login without one before ssh starts. The OTP is advisory, as in the dialog.
-When the login fails, the `LoginError`'s `diagnostics` say why if ssh did (a refused
-host key, say, which no retyped password fixes):
+When the login fails, the `LoginError`'s message names the reason (a rejected OTP, an
+unreachable host), and its `diagnostics` hold what ssh said about a refused host key, or
+with `verbose=1` all of ssh's output:
 
 ```python
 try:
