@@ -11,8 +11,8 @@ You authenticate once. After that, every `ctun -t <cluster> run -- <command>` re
 the live connection with zero re-authentication, and any job submission is checked
 against a budget before it reaches the scheduler.
 
-Runs on Linux and macOS, and on Windows through WSL 2 (experimental, see
-[Windows](#-windows-experimental)).
+Runs on Linux and macOS, and on Windows through WSL 2 (see
+[Windows](#-windows)).
 
 ```console
 $ ctun -t horeka login -i              # interactive login once: password + OTP popup
@@ -29,7 +29,7 @@ $ ctun -t horeka logout                 # close the tunnel
 - [How it works](#️-how-it-works)
 - [Requirements](#-requirements)
 - [Install](#-install)
-- [Windows (experimental)](#-windows-experimental)
+- [Windows](#-windows)
 - [Quickstart](#-quickstart)
 - [Commands](#-commands)
 - [Configuration](#-configuration)
@@ -64,8 +64,8 @@ policy allow; when it eventually drops, `run` fails with a clear message and you
 ## 📋 Requirements
 
 - **Linux or macOS** with an **OpenSSH client** (`ssh`) — version 7.x+.
-- **Windows 10/11 (experimental):** WSL 2 with a Linux distro that has `ctun`, `ssh`
-  and `rsync` — see [Windows](#-windows-experimental).
+- **Windows 10/11:** WSL 2 with a Linux distro that has `ctun`, `ssh`
+  and `rsync` — see [Windows](#-windows).
 - **Python ≥ 3.10**.
 - For the optional pop-up login dialog (`login --interactive`): a graphical display and
   a working **Tk** (provided by your system Python's `tkinter`).
@@ -99,7 +99,7 @@ $ uv run pytest         # run the test suite
 
 ---
 
-## 🪟 Windows (experimental)
+## 🪟 Windows
 
 No Windows build of OpenSSH can share one login across commands (ControlMaster),
 so on Windows `ctun` runs in **WSL 2**, with its config and its tunnels. The `ctun`
@@ -108,22 +108,69 @@ Bash, your editor and a WSL terminal all use the same config and the same logins
 
 **Setup**
 
-1. Install WSL 2 with a distro: `wsl --install` in an administrator PowerShell.
-2. Inside WSL, install `ctun` as above, and the tools if they are missing:
-   `sudo apt install openssh-client rsync` (Ubuntu ships them).
-3. On Windows, install `ctun` as above too.
-4. Keep your SSH setup inside WSL: ssh reads `~/.ssh` there, not the Windows one.
-   Copy keys into it and `chmod 600` them: keys on the Windows drive (`/mnt/c/...`)
-   fail OpenSSH's permission check.
+`ctun` goes on the PC twice: in WSL, where it runs, and on Windows, where it passes the
+commands on.
+
+**1. Install WSL 2.** Run this in an administrator PowerShell and reboot. Then open WSL
+from the start menu and create your user:
+
+```powershell
+wsl --install
+```
+
+**2. Install `ctun`**, from a Windows terminal: PowerShell or Git Bash, the commands are
+the same. Install uv:
+
+```console
+winget install astral-sh.uv
+```
+
+Open a new terminal, so that it finds `uv`, and install `ctun`:
+
+```console
+uv tool install cluster-tunnel
+uv tool update-shell
+```
+
+Open a new terminal once more, so that it finds `ctun`, and let it install itself in WSL:
+
+```console
+ctun wsl-setup
+```
+
+**3. Copy your SSH key into WSL.** Skip this if you log in with only a password and OTP.
+
+`ctun` connects from inside WSL, and WSL has its own home folder. So ssh looks for keys in
+`~/.ssh` in WSL and does not see the ones in `C:\Users\<you>\.ssh`. For a key named
+`id_ed25519`, open WSL and run this with your Windows user name:
+
+```bash
+mkdir -p ~/.ssh && chmod 700 ~/.ssh
+cp /mnt/c/Users/<you>/.ssh/id_ed25519* ~/.ssh/
+chmod 600 ~/.ssh/id_ed25519
+```
+
+`/mnt/c` is your `C:` drive as WSL sees it. `chmod 600` lets only you read the key; ssh
+refuses a private key that others can read. That is also why you must copy the key: on
+`/mnt/c`, `chmod` normally has no effect.
+
+ssh finds a key with a default name such as `id_ed25519` by itself. For any other name, add
+`identity_file: ~/.ssh/<key>` to the cluster in the config (`ctun config`) after step 4. If
+your clusters are in the Windows `.ssh\config`, copy those `Host` blocks to `~/.ssh/config`
+in WSL too.
+
+**4. Add your cluster**, as in the [Quickstart](#-quickstart). Its commands are the same in
+every terminal.
+
+**Updating:** run `uv tool upgrade cluster-tunnel` on Windows, then `ctun wsl-setup`, which
+brings WSL to the same version.
 
 `ctun` uses WSL's default distro. To pick another, set it once:
 `setx CTUN_WSL_DISTRO <distro>`.
 
-**Coming from 0.10 or older**, where the config lived on Windows: run
-`ctun wsl-setup` once. It moves the config, budget scripts and sessions into WSL,
-and live tunnels stay up. A config that is already in WSL is replaced, but kept
-beside it. If `~/.local/bin/ctun` in WSL is a link to the Windows `ctun`, remove it
-before step 2.
+**Coming from 0.10 or older**, where the config lived on Windows: update the same way.
+`ctun wsl-setup` then also moves the config, budget scripts and sessions into WSL, and live
+tunnels stay up. A config that is already in WSL is replaced, but kept beside it.
 
 `upload` and `download` accept Windows paths (`C:\data\`, `.\results`) and WSL
 paths (`/home/you/data`) on the local side; a trailing slash keeps its rsync

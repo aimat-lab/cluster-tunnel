@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `jobs` says when Slurm's accounting failed, so finished jobs are missing: in
   `accounting_error` of each cluster (`--json`) and in a line above the table. Until now it
   looked as if no job had finished.
+- **`ctun wsl-setup` installs `ctun` in WSL**, in the version you have on Windows, and uv if
+  it is missing there. A new Windows user no longer installs `ctun` in WSL by hand.
+
+### Changed
+
+- Windows support, through WSL 2, is no longer experimental.
 
 ### Fixed
 

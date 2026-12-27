@@ -19,7 +19,7 @@ from cluster_tunnel import paths, wsl
 from cluster_tunnel.constants import ERROR_MARKERS, ExitCode
 from cluster_tunnel.windows_host import PYTHON_VARIABLE
 
-#: Moves the config of an older ctun from Windows into WSL (:mod:`cluster_tunnel.wsl_setup`).
+#: Installs ctun in WSL and moves an older ctun's config there (:mod:`cluster_tunnel.wsl_setup`).
 SETUP_COMMAND = "wsl-setup"
 
 _SETUP_NEEDED_LINE = f"ctun-error: {ERROR_MARKERS[ExitCode.WSL_SETUP_NEEDED]}"
@@ -39,13 +39,11 @@ _PASSED_VARIABLES = (
 
 # `wsl.exe -e` starts no login shell, so ~/.local/bin is not on PATH. A Windows program
 # (it starts with "MZ"), such as a link to this very ctun, would forward in a circle.
-_RUN_CTUN = rf"""
+RUN_CTUN = rf"""
 for ctun in "$HOME/.local/bin/ctun" "$(command -v ctun)"; do
   [ -x "$ctun" ] && [ "$(head -c 2 "$ctun" | tr -d '\0')" != MZ ] && exec "$ctun" "$@"
 done
-echo "ctun is not installed in WSL (distro ${{WSL_DISTRO_NAME:-?}}). Open WSL and run:" >&2
-[ -L "$HOME/.local/bin/ctun" ] && echo "  rm ~/.local/bin/ctun    # a link to the Windows ctun" >&2
-echo "  uv tool install cluster-tunnel" >&2
+echo "ctun is not installed in WSL (distro ${{WSL_DISTRO_NAME:-?}}). Install it with: ctun {SETUP_COMMAND}" >&2
 echo "{_SETUP_NEEDED_LINE}" >&2
 exit {ExitCode.WSL_SETUP_NEEDED:d}
 """
@@ -72,7 +70,7 @@ def main(args: Sequence[str]) -> int:
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     try:
         return subprocess.run(
-            wsl.wrap(["sh", "-c", _RUN_CTUN, "ctun", *args], wsl.distro_name()),
+            wsl.wrap(["sh", "-c", RUN_CTUN, "ctun", *args], wsl.distro_name()),
             # wsl.exe reads all of its input even when ctun doesn't, e.g. the rest of a
             # `while read` loop around it.
             stdin=None if _reads_stdin(command, args) else subprocess.DEVNULL,

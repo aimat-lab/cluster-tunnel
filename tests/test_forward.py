@@ -39,7 +39,7 @@ def started(config_dir, monkeypatch) -> dict:
 def test_passes_the_arguments_and_the_exit_code_through(started) -> None:
     args = ["-t", "demo", "run", "--", "echo", "a b", "$HOME", ""]
     assert forward.main(args) == 11
-    assert started["argv"] == ["wsl.exe", "-e", "sh", "-c", forward._RUN_CTUN, "ctun", *args]
+    assert started["argv"] == ["wsl.exe", "-e", "sh", "-c", forward.RUN_CTUN, "ctun", *args]
 
 
 def test_a_variable_picks_the_distro(started, monkeypatch) -> None:
@@ -94,7 +94,7 @@ posix_only = pytest.mark.skipif(sys.platform == "win32", reason="runs in WSL")
 
 def _run_ctun(home: Path, *args: str) -> subprocess.CompletedProcess:
     env = {**os.environ, "HOME": str(home), "PATH": "/usr/bin:/bin"}
-    return subprocess.run(["sh", "-c", forward._RUN_CTUN, "ctun", *args], env=env, capture_output=True, text=True, encoding="utf-8")
+    return subprocess.run(["sh", "-c", forward.RUN_CTUN, "ctun", *args], env=env, capture_output=True, text=True, encoding="utf-8")
 
 
 def _install(home: Path, content: bytes) -> None:
@@ -120,4 +120,4 @@ def test_never_starts_a_windows_program(tmp_path: Path, content) -> None:
     res = _run_ctun(tmp_path, "status")
     assert res.returncode == ExitCode.WSL_SETUP_NEEDED
     assert "ctun-error: wsl_setup_needed" in res.stderr
-    assert "uv tool install cluster-tunnel" in res.stderr
+    assert "ctun wsl-setup" in res.stderr

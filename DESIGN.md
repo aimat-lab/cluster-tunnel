@@ -90,7 +90,7 @@ used, making it a usable pre-flight check.
 | site max-session policy | same — re-auth is unavoidable because OTP needs a human |
 | `>MaxSessions` concurrent channels (default 10) | extra concurrent `run`s queue briefly |
 
-### 2.4 Windows: ctun runs in WSL (experimental)
+### 2.4 Windows: ctun runs in WSL
 
 No Windows build of OpenSSH can carry this design. Windows' own OpenSSH rejects
 `-M`/`-S` outright, and Git for Windows' OpenSSH starts a master but then opens a

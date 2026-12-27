@@ -49,10 +49,11 @@ with the extension:
   the server's key, fetch the key, read and write the pinned key file. Its POSIX
   sh helper runs where ssh runs (inside WSL on Windows).
 - `entry.py` — the `ctun` program: the CLI, or on Windows the forwarder.
-- `forward.py` — `ctun` on Windows (experimental): hands every command to the `ctun`
+- `forward.py` — `ctun` on Windows: hands every command to the `ctun`
   in WSL 2 via `wsl.exe`. Must start fast, so it imports none of the CLI.
-- `wsl_setup.py` — `ctun wsl-setup`: moves the config and state of an older `ctun`
-  from Windows into WSL.
+- `wsl_setup.py` — `ctun wsl-setup`: installs `ctun` in WSL and moves the config and
+  state of an older `ctun` from Windows there.
+- `wsl_install.py` — which `ctun` version WSL has, and installing one there with uv.
 - `windows_host.py` — what the `ctun` in WSL needs from Windows: its Python for the
   login dialog and the bridge's named pipe, and `C:\...` path translation.
 - `wsl.py` — starts programs in WSL 2 via `wsl.exe`; also the home folder, login

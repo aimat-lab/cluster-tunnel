@@ -24,7 +24,7 @@ workflow and golden rules, see [SKILL.md](SKILL.md).
 - `config` — manage the config file
 - JSON output for scripting
 - Failure modes and what they mean
-- Windows (experimental)
+- Windows
 
 ## Invocation shape and global options
 
@@ -542,7 +542,7 @@ scraping the rendered tables/panels.
 | exit 15, `wsl_setup_needed` | Windows only: WSL or the `ctun` in WSL is missing, or the config is still on Windows. | Show the user the message; they run the command it names. Don't work around it. |
 | `note`: `… single-string description, which can't take notes` | The config predates note lists. | Tell the user; `ctun config --migrate` converts it, and that's their call. |
 
-## Windows (experimental)
+## Windows
 
 On Windows, `ctun` runs inside WSL 2, with one config for both sides; every command
 works the same. Differences that matter to you:
