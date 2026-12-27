@@ -81,7 +81,7 @@ class TunnelCommandsMixin:
         Pass `-v` (or `-vv`/`-vvv`) to surface ssh's own connection diagnostics
         when a login fails — useful for debugging host, auth, or network errors.
 
-        On Windows the tunnel runs inside WSL 2 (experimental): `login` first
+        On Windows the tunnel runs inside WSL 2: `login` first
         checks that WSL has ssh, rsync and python3, and names the distro it uses.
         """
         from cluster_tunnel import api

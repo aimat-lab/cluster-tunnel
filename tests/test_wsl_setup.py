@@ -1,4 +1,4 @@
-"""``ctun wsl-setup``: the move of config and state from Windows into WSL."""
+"""``ctun wsl-setup``: installing ctun in WSL, and the move of config and state there."""
 
 from __future__ import annotations
 
@@ -9,9 +9,26 @@ from pathlib import Path
 
 import pytest
 
-from cluster_tunnel import paths, wsl, wsl_setup
+from cluster_tunnel import paths, wsl, wsl_install, wsl_setup
+from cluster_tunnel.constants import get_version
 
 CONFIG = "clusters:\r\n  demo:\r\n    host: demo\r\n"
+
+
+@pytest.fixture(autouse=True)
+def installed(monkeypatch) -> list:
+    """This version is in WSL already; holds the versions that get installed."""
+    versions: list = []
+    monkeypatch.setattr(wsl_install, "installed_version", lambda distro: get_version())
+    monkeypatch.setattr(wsl_install, "install", lambda version, distro: versions.append(version))
+    return versions
+
+
+@pytest.fixture
+def no_config(tmp_path: Path, monkeypatch) -> None:
+    """A Windows without a ctun config, and a WSL that can carry ctun."""
+    monkeypatch.setattr(paths, "local_config_dir", lambda: tmp_path)
+    monkeypatch.setattr(wsl, "preflight", lambda distro=None: wsl.Preflight("Ubuntu"))
 
 
 @pytest.fixture
@@ -117,7 +134,31 @@ def test_the_configured_distro_is_used_and_moves_to_the_variable(windows: Path, 
     assert "setx CTUN_WSL_DISTRO Debian" in capsys.readouterr().out
 
 
-def test_nothing_to_move(tmp_path: Path, monkeypatch, capsys) -> None:
-    monkeypatch.setattr(paths, "local_config_dir", lambda: tmp_path)
+def test_nothing_to_do(no_config, installed: list, capsys) -> None:
     assert wsl_setup.main([]) == 0
-    assert "Nothing to move" in capsys.readouterr().out
+    assert "Nothing to do" in capsys.readouterr().out
+    assert installed == []
+
+
+@pytest.mark.parametrize("version_in_wsl", [None, "0.0.1"])
+def test_installs_this_version_without_a_config(no_config, installed: list, monkeypatch, version_in_wsl) -> None:
+    monkeypatch.setattr(wsl_install, "installed_version", lambda distro: version_in_wsl)
+    assert wsl_setup.main(["-y"]) == 0
+    assert installed == [get_version()]
+
+
+def test_without_a_yes_nothing_is_installed(no_config, installed: list, monkeypatch) -> None:
+    monkeypatch.setattr(wsl_install, "installed_version", lambda distro: None)
+    monkeypatch.setattr(wsl_setup, "_confirmed", lambda: False)
+    assert wsl_setup.main([]) == 1
+    assert installed == []
+
+
+def test_a_failed_install_leaves_the_windows_config(windows: Path, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(wsl, "preflight", lambda distro=None: wsl.Preflight("Ubuntu"))
+    monkeypatch.setattr(wsl, "run", lambda argv, *a, **k: subprocess.CompletedProcess(argv, 0, "", ""))
+    monkeypatch.setattr(wsl_install, "installed_version", lambda distro: None)
+    monkeypatch.setattr(wsl_install, "install", lambda version, distro: "no network")
+    assert wsl_setup.main(["-y"]) == 1
+    assert "no network" in capsys.readouterr().err
+    assert (windows / "config.yaml").exists()

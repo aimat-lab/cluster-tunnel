@@ -154,6 +154,8 @@ class ClusterJobs:
     cluster: str
     live: bool
     error: Optional[str] = None
+    #: Why finished jobs are missing or incomplete; the active jobs are listed all the same.
+    accounting_error: Optional[str] = None
     jobs: list[Job] = field(default_factory=list)
     #: Slurm's ``ClusterName``, which jobs see as ``SLURM_CLUSTER_NAME``; ``None`` if unknown.
     slurm_cluster: Optional[str] = None
@@ -174,6 +176,7 @@ class ClusterJobs:
             "slurm_cluster": self.slurm_cluster,
             "live": self.live,
             "error": self.error,
+            "accounting_error": self.accounting_error,
             "jobs": [job.as_dict() for job in self.jobs],
         }
         if self.records is None and self.records_error is None:
@@ -181,8 +184,7 @@ class ClusterJobs:
         found = self.records or {}
         listed = set()
         for job in entry["jobs"]:
-            # The tasks of an array share its record (see records.keys).
-            key = next((key for key in records_mod.keys(job["jobid"]) if key in found), None)
+            key = records_mod.key_in(found, job["jobid"])
             job["record"] = found[key].as_dict() if key else None
             listed.add(key)
         entry["records_without_job"] = [record.as_dict() for key, record in found.items() if key not in listed]
@@ -495,7 +497,6 @@ def login(
             if credentials is None:
                 raise LoginError("Login cancelled.", cluster)
             chosen_limit = credentials.limit
-            failed = f"Interactive login to '{cluster}' failed or timed out."
         else:
             # As the dialog: the password is required, the OTP advisory (some
             # sites skip it from a trusted network).
@@ -503,14 +504,14 @@ def login(
                 raise LoginError(f"'{cluster}' requires a password.", cluster)
             if limit is None and credentials.limit is not None:
                 chosen_limit = credentials.limit
-            failed = f"Login to '{cluster}' with the given credentials failed or timed out."
         try:
-            live, trouble = popup.open_with_password(
+            failure = popup.open_with_password(
                 spec, credentials.password, credentials.otp or None, timeout, verbose)
         except wsl.WslError as exc:
             raise LoginError(str(exc), cluster) from exc
-        if not live:
-            raise LoginError(failed, cluster, ssh_failed=True, diagnostics=trouble.strip() or None)
+        if failure is not None:
+            raise LoginError(
+                failure.reason, cluster, ssh_failed=True, diagnostics=failure.diagnostics.strip() or None)
     else:
         try:
             rc = ssh.open_master(spec, verbose)
@@ -1060,6 +1061,7 @@ def jobs(
     cluster: Optional[str] = None,
     *,
     since_minutes: int = DEFAULT_SINCE_MINUTES,
+    project: Optional[str] = None,
     with_records: bool = False,
     config: Optional[Config] = None,
     config_path: Optional[PathLike] = None,
@@ -1069,23 +1071,41 @@ def jobs(
     On each cluster with a live tunnel a bundled read-only probe lists the
     running and pending jobs and those that finished within ``since_minutes``
     (``0``: active jobs only). A cluster whose tunnel is down is reported, never
-    logged in to; a probe that fails is reported in ``error``.
+    logged in to; a probe that fails is reported in ``error``, and finished jobs
+    that Slurm's accounting could not give in ``accounting_error``.
 
     ``with_records`` also reads the job records (one more call per cluster, on
     clusters that keep them): those of the listed jobs and those written within
     the window, in ``records``; a failure to read them goes in ``records_error``.
+
+    ``project`` lists the jobs whose record names that project or one nested in
+    it, however old, in place of the window. This reads every record, so a
+    failure to do so goes in ``error``; a cluster that keeps none has no such
+    jobs. ``ValueError`` if the name is empty.
     """
+    if project is not None:
+        project = records_mod.project_name(project)
+        if not project:
+            raise ValueError("the project to list is empty")
     config, _ = _load(config, config_path)
 
     def jobs_of(name: str) -> ClusterJobs:
         entry = config.clusters[name]
         spec = ssh.conn_spec(config, name)
         item = ClusterJobs(name, ssh.is_live(spec))
+        if project is not None:
+            if item.live and entry.job_records:
+                try:
+                    _add_project_jobs(item, spec, entry.user, project, with_records)
+                except Exception as exc:  # noqa: BLE001 — surface, don't abort the sweep
+                    item.error = str(exc)
+            return item
         if item.live:
             try:
                 overview = jobs_mod.query(spec, entry.user, since_minutes)
                 item.slurm_cluster = overview.slurm_cluster
                 item.jobs = overview.jobs
+                item.accounting_error = overview.accounting_error
             except Exception as exc:  # noqa: BLE001 — surface, don't abort the sweep
                 item.error = str(exc)
         if with_records and item.live and item.error is None and entry.job_records:
@@ -1098,6 +1118,21 @@ def jobs(
         return item
 
     return _at_once(jobs_of, _names(config, cluster))
+
+
+def _add_project_jobs(
+    item: ClusterJobs, spec: ConnSpec, user: Optional[str], project: str, with_records: bool
+) -> None:
+    """Fill ``item`` with every job in ``project`` or nested in it, by the records of the cluster."""
+    records = {record.job_id: record for record in records_mod.list_all(spec)}
+    in_project = {key: record for key, record in records.items() if records_mod.is_in_project(record.project, project)}
+    overview = jobs_mod.query_ids(spec, user, [job_id for job_id in in_project if records_mod.is_job_id(job_id)])
+    item.slurm_cluster = overview.slurm_cluster
+    item.accounting_error = overview.accounting_error
+    # Looked up in all records: a task moved to another project must not count by its array's record.
+    item.jobs = [job for job in overview.jobs if records_mod.key_in(records, job.jobid) in in_project]
+    if with_records:
+        item.records = in_project
 
 
 def edit_job(

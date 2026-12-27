@@ -37,13 +37,34 @@ def test_looks_like_prompt() -> None:
     assert not pty_login.looks_like_prompt(b"Last login: yesterday on tty1")
 
 
+def test_a_secret_asked_again_means_the_last_answer_was_rejected() -> None:
+    assert pty_login.refusal("otp", []) is None
+    assert pty_login.refusal("password", ["otp"]) is None
+    assert pty_login.refusal("otp", ["otp"]) == pty_login.OTP_REJECTED
+    assert pty_login.refusal("password", ["otp", "password"]) == pty_login.PASSWORD_REJECTED
+    assert pty_login.refusal("otp", ["otp", "password"]) == pty_login.PASSWORD_REJECTED
+
+
+@needs_pty
+def test_a_missing_otp_and_a_silent_server_have_their_own_endings(fake_master) -> None:
+    master, check, _ = fake_master
+    assert pty_login.login(master, check, "s3cret", None, timeout=20)[0] == pty_login.OTP_MISSING
+    assert pty_login.login(["sleep", "30"], check, "s3cret", None, timeout=1)[0] == pty_login.NEVER_ASKED
+
+
+@needs_pty
+def test_a_server_that_hangs_up_after_an_answer_has_its_own_ending(fake_master) -> None:
+    master, check, _ = fake_master  # exits on a wrong password
+    assert pty_login.login(master, check, "wrong", "123456", timeout=20)[0] == pty_login.SSH_EXITED_AFTER_ANSWER
+
+
 @needs_pty
 def test_login_answers_password_then_otp(fake_master) -> None:
     # The banner is not answered, and the backgrounded master survives the
     # hangup (SIGHUP) of the session it leaves.
     master, check, marker = fake_master
-    live, transcript = pty_login.login(master, check, "s3cret", "123456", timeout=20)
-    assert live and marker.exists()
+    ending, transcript = pty_login.login(master, check, "s3cret", "123456", timeout=20)
+    assert ending == pty_login.LIVE and marker.exists()
     assert b"Verification code:" in transcript
 
 
@@ -52,19 +73,19 @@ def test_wrong_otp_fails_fast(fake_master) -> None:
     # The OTP is asked again: give up at once instead of waiting out the timeout.
     master, check, marker = fake_master
     start = time.monotonic()
-    live, _ = pty_login.login(master, check, "s3cret", "000000", timeout=60)
-    assert not live and not marker.exists()
+    ending, _ = pty_login.login(master, check, "s3cret", "000000", timeout=60)
+    assert ending == pty_login.OTP_REJECTED and not marker.exists()
     assert time.monotonic() - start < 15
 
 
 @needs_pty
 def test_verbose_logs_to_a_file_and_reports_it(fake_master) -> None:
     master, check, marker = fake_master
-    live, _ = pty_login.login(master, check, "s3cret", "123456", timeout=20, verbose=1)
-    assert live  # -v debug lines naming "password" stay out of the pty
+    ending, _ = pty_login.login(master, check, "s3cret", "123456", timeout=20, verbose=1)
+    assert ending == pty_login.LIVE  # -v debug lines naming "password" stay out of the pty
     marker.unlink()
-    live, transcript = pty_login.login(master, check, "s3cret", "000000", timeout=20, verbose=1)
-    assert not live and b"debug1: Authentications" in transcript
+    ending, transcript = pty_login.login(master, check, "s3cret", "000000", timeout=20, verbose=1)
+    assert ending == pty_login.OTP_REJECTED and b"debug1: Authentications" in transcript
 
 
 @needs_pty

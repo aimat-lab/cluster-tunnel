@@ -58,9 +58,14 @@ def _state_style(state: str) -> str:
     return "white"
 
 
+_DEFAULT_SINCE = "24h"
 _SINCE_OPTION = click.option(
-    "-s", "--since", "since", default="24h", metavar="DURATION",
-    help="Finished-job history window (e.g. 24h, 90m, 2d; 0 = active only).",
+    "-s", "--since", "since", default=None, metavar="DURATION",
+    help=f"Finished-job history window (e.g. 24h, 90m, 2d; 0 = active only); {_DEFAULT_SINCE} by default.",
+)
+_PROJECT_OPTION = click.option(
+    "--project", "project", default=None, metavar="PROJECT",
+    help="Every job of this project and those nested in it, however old; not with --since.",
 )
 _JSON_OPTION = click.option("-j", "--json", "as_json", is_flag=True, help="Machine-readable JSON output.")
 
@@ -76,8 +81,9 @@ class JobsCommandsMixin:
     @click.group("jobs", invoke_without_command=True)
     @click.pass_context
     @_SINCE_OPTION
+    @_PROJECT_OPTION
     @_JSON_OPTION
-    def jobs_command(ctx: click.Context, since: str, as_json: bool) -> None:
+    def jobs_command(ctx: click.Context, since: str | None, project: str | None, as_json: bool) -> None:
         """Show your Slurm jobs on the cluster(s): running, pending, recently finished.
 
         With a target (`-t <cluster>`), reports that cluster; without one, sweeps
@@ -85,26 +91,32 @@ class JobsCommandsMixin:
         are noted, never logged in to). For each cluster a bundled probe runs
         `squeue` (your running + pending jobs) and, unless `--since 0`, `sacct`
         (jobs that finished within the window) on the login node over the live
-        tunnel — read-only, so it is never budget-guarded. `--json` includes
-        each job's record. `jobs list` does the same; `jobs edit` changes a
-        job's project or note.
+        tunnel — read-only, so it is never budget-guarded. `--project` lists
+        all jobs of one project instead, however old, by their records.
+        `--json` includes each job's record. `jobs list` does the same;
+        `jobs edit` changes a job's project or note.
         """
         if ctx.invoked_subcommand is None:
-            ctx.obj._list_jobs(since, as_json)
-        elif ctx.invoked_subcommand == "edit" and _given(ctx, "since", "as_json"):
-            raise click.UsageError("`jobs edit` takes no --since or --json; it always prints JSON.")
+            ctx.obj._list_jobs(since, project, as_json)
+        elif ctx.invoked_subcommand == "edit" and _given(ctx, "since", "project", "as_json"):
+            raise click.UsageError(
+                "`jobs edit` takes no --since or --json, it always prints JSON; give --project after `edit`."
+            )
 
     @jobs_command.command("list")
     @click.pass_context
     @_SINCE_OPTION
+    @_PROJECT_OPTION
     @_JSON_OPTION
-    def jobs_list_command(ctx: click.Context, since: str, as_json: bool) -> None:
+    def jobs_list_command(ctx: click.Context, since: str | None, project: str | None, as_json: bool) -> None:
         """List your Slurm jobs, as plain `ctun jobs` does."""
         # `ctun jobs --json list` means `ctun jobs list --json`; list's own options win.
-        group = ctx.parent
-        if not _given(ctx, "since"):
-            since = group.params["since"]
-        ctx.obj._list_jobs(since, as_json or group.params["as_json"])
+        group = ctx.parent.params
+        ctx.obj._list_jobs(
+            group["since"] if since is None else since,
+            group["project"] if project is None else project,
+            as_json or group["as_json"],
+        )
 
     @jobs_command.command("edit")
     @click.pass_obj
@@ -150,10 +162,19 @@ class JobsCommandsMixin:
                 click.secho(f"ctun: job {edit.job_id} already has these values", fg="bright_black", err=True)
         click.echo(json.dumps([edit.record for edit in edits], indent=2, ensure_ascii=False))
 
-    def _list_jobs(self, since: str, as_json: bool) -> None:
+    def _list_jobs(self, since: str | None, project: str | None, as_json: bool) -> None:
         from cluster_tunnel import api
+        from cluster_tunnel.records import project_name
 
-        since_minutes = _parse_since(since)
+        if project is None:
+            since_minutes = _parse_since(_DEFAULT_SINCE if since is None else since)
+        else:
+            since_minutes = None
+            project = project_name(project)
+            if since is not None:
+                raise click.UsageError("--project lists its jobs of all time; leave out --since.")
+            if not project:
+                raise click.UsageError("Name the project to list.")
 
         config = self.load_config()
         if self.target:
@@ -162,7 +183,7 @@ class JobsCommandsMixin:
         results = [
             entry.as_dict()
             for entry in api.jobs(
-                self.target or None, since_minutes=since_minutes, with_records=as_json,
+                self.target or None, since_minutes=since_minutes or 0, project=project, with_records=as_json,
                 config=config, config_path=self.config_path,
             )
         ]
@@ -171,13 +192,14 @@ class JobsCommandsMixin:
             import json
 
             click.echo(json.dumps(
-                {"since_minutes": since_minutes, "clusters": results}, indent=2
+                {"since_minutes": since_minutes, "project": project, "clusters": results}, indent=2
             ))
             return
 
-        self._render_jobs(results, since_minutes)
+        self._render_jobs(results, since_minutes, project)
 
-    def _render_jobs(self, results: list[dict], since_minutes: int) -> None:
+    def _render_jobs(self, results: list[dict], since_minutes: int | None, project: str | None) -> None:
+        from rich.markup import escape
         from rich.table import Table
 
         cons = self.cons
@@ -186,7 +208,9 @@ class JobsCommandsMixin:
             click.echo("No clusters configured. Run `ctun config --init`.")
             return
 
-        if since_minutes:
+        if project is not None:
+            cons.print(f"[dim]Every job of project {escape(project)}, nested projects included.[/dim]\n")
+        elif since_minutes:
             cons.print(
                 f"[dim]Your jobs — running, pending, and finished in the last "
                 f"{_fmt_since(since_minutes)}.[/dim]\n"
@@ -209,11 +233,17 @@ class JobsCommandsMixin:
                 )
                 continue
 
+            if r["accounting_error"]:
+                cons.print(
+                    f"[bold cyan]{name}[/bold cyan]  "
+                    f"[yellow]finished jobs missing or incomplete: {escape(r['accounting_error'])}[/yellow]"
+                )
+
             jobs = r["jobs"]
             active = sum(1 for j in jobs if j["source"] == "active")
             done = len(jobs) - active
             counts = f"[dim]({active} active"
-            counts += f", {done} finished)[/dim]" if since_minutes else ")[/dim]"
+            counts += f", {done} finished)[/dim]" if since_minutes or project is not None else ")[/dim]"
 
             if not jobs:
                 cons.print(

@@ -465,6 +465,23 @@ def feed_script(
         )
 
 
+def argument_batches(groups: list[list[str]]) -> list[list[str]]:
+    """The argument ``groups`` joined, in order, into one list per :func:`feed_script` call.
+
+    Each list has at most ``constants.MAX_CALL_CHARS`` characters, or is one group if that is longer.
+    """
+    batches: list[list[str]] = []
+    batch_chars = 0
+    for group in groups:
+        group_chars = sum(len(argument) + 1 for argument in group)
+        if not batches or batch_chars + group_chars > constants.MAX_CALL_CHARS:
+            batches.append([])
+            batch_chars = 0
+        batches[-1] += group
+        batch_chars += group_chars
+    return batches
+
+
 def probe(
     spec: ConnSpec, script_path: Path, start_epoch: int, user: str
 ) -> subprocess.CompletedProcess:

@@ -248,6 +248,28 @@ def test_jobs_json_gives_an_arrays_tasks_its_record(tmp_path: Path, monkeypatch)
     assert asked == ["123_1", "123", "123_2"]
 
 
+def test_list_recent_reads_all_records_when_the_job_ids_do_not_fit_on_a_command_line(monkeypatch) -> None:
+    windows_command_line_limit = 32_767
+    commands = []
+
+    def feed_script(spec, script_path, args, timeout=None):
+        commands.append(args[0])
+        assert len(" ".join(str(arg) for arg in args)) < windows_command_line_limit
+        found = {"list": ["99"], "all": ["99", "30000001", "5"]}[args[0]]
+        return subprocess.CompletedProcess([], 0, "".join(f'{{"job_id": "{job_id}"}}\n' for job_id in found), "")
+
+    monkeypatch.setattr("cluster_tunnel.ssh.feed_script", feed_script)
+    job_ids = [str(30_000_000 + n) for n in range(25_000)]
+    found = records.list_recent(None, 60, job_ids)
+    # 99 is of the window, 30000001 of a listed job, 5 of neither.
+    assert [record.job_id for record in found] == ["99", "30000001"]
+    assert commands == ["list", "all"]
+
+    commands.clear()
+    records.list_recent(None, 60, job_ids[:100])
+    assert commands == ["list"]
+
+
 def test_jobs_json_reports_unreadable_records_and_still_lists_the_jobs(tmp_path: Path, monkeypatch) -> None:
     from cluster_tunnel.jobs import Job
 

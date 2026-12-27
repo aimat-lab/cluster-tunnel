@@ -24,7 +24,7 @@ workflow and golden rules, see [SKILL.md](SKILL.md).
 - `config` — manage the config file
 - JSON output for scripting
 - Failure modes and what they mean
-- Windows (experimental)
+- Windows
 
 ## Invocation shape and global options
 
@@ -66,6 +66,7 @@ ctun jobs                    # all clusters with a live tunnel
 ctun -t <cluster> jobs       # one cluster
 ctun jobs --since 6h         # widen/narrow the finished-job window (default 24h)
 ctun jobs --since 0          # live queue only (no finished jobs)
+ctun jobs --project htfm     # every job of a project, however old, nested projects included
 ctun -t <cluster> jobs -j    # machine-readable JSON
 ```
 
@@ -78,6 +79,10 @@ and reports each one that has a live tunnel — down clusters are noted, never
 logged in to. Each cluster gets its own table: job ID, name, state, elapsed,
 time limit, partition, nodes — active jobs first, then finished newest-first.
 
+`--project` replaces the window: it reads every job record and lists the jobs of
+that project and of those nested in it, however old. A job Slurm no longer keeps
+in its accounting is missing; its record is in `records_without_job` (`--json`).
+
 This is read-only (a bundled probe runs `squeue`/`sacct` on the login node over
 the tunnel), so it is **never budget-guarded**. It is the fast way to answer
 "what's running / what just happened" across clusters; for a live, updating view
@@ -87,7 +92,26 @@ of a *single* job as it changes state, use `Monitor` (see
 
 With `--json`, each cluster entry names its `slurm_cluster`: Slurm's own
 `ClusterName`, which jobs see as `SLURM_CLUSTER_NAME` (`null` when unknown or the
-tunnel is down). Each job carries its `record` (see [Job records](#job-records), or
+tunnel is down). A job's fields are strings, as Slurm prints them:
+
+| Field | Meaning |
+|---|---|
+| `source` | `active` (in the queue) or `done` (finished) |
+| `jobid`, `name`, `state`, `partition`, `nodes` | the job; `state` in full, e.g. `CANCELLED by 123` |
+| `elapsed`, `timelimit` | run time and time limit |
+| `submit`, `eligible` | when it was submitted, and when it could start: later than `submit` after a dependency or `--begin` |
+| `start`, `end` | when it ran; `start` of a pending job is Slurm's estimate or `N/A` |
+| `cpus`, `gpus` | the number of CPUs and GPUs over all nodes; `gpus` is `"0"` for a job without one |
+
+Times are the cluster's local time. `submit`, `eligible`, `end`, `cpus` and `gpus` are
+`""` when unknown. For an active job, `eligible` and `gpus` come from `sacct`, so
+`--since 0` leaves them empty; `gpus` is also empty until the job has its GPUs.
+
+`accounting_error` of a cluster entry says why finished jobs are missing or incomplete,
+e.g. because `sacct` failed; the active jobs are still listed. It is `null` when they were
+read or not asked for (`--since 0`).
+
+Each job also carries its `record` (see [Job records](#job-records), or
 `null`; the tasks of an array share the array's record, unless `jobs edit` gave
 a task its own), and each cluster entry lists `records_without_job`: records written or
 changed in the window whose job is no longer listed. `records_error` reports a
@@ -107,8 +131,8 @@ front end sees the change, and prints the resulting records as a JSON list. With
 several jobs, all of them are checked first: an unknown job or reference changes
 none of them. They are read and stored a few dozen per SSH call; running the
 command again leaves the jobs that already have the change as they are. To read
-records without changing them, use `jobs --json`; widen `--since` for older
-jobs. A `/` in a project nests it. A new note is unconfirmed until
+records without changing them, use `jobs --json`, with `--since` or `--project`
+for older jobs. A `/` in a project nests it. A new note is unconfirmed until
 `--confirm-note`, and its references are checked as in `run`, commits in the
 job's own repo too; an unknown one refuses the edit (exit code 13).
 Each edit appends `{at, from, <field>: [old, new]}` to the record's `changes`;
@@ -511,14 +535,16 @@ scraping the rendered tables/panels.
 | `No live tunnel for '<cluster>'` | The tunnel dropped or was never opened. | Ask the user to `login --interactive`. Don't work around it. |
 | `Submission blocked … budget exhausted` | The session's compute budget is spent. | Stop. Tell the user. Don't retry or bypass. |
 | `Submission blocked … fail_mode closed` | The budget script errored and the cluster fails closed. | Report it; the budget probe is broken, not the job. |
-| Interactive login `failed or timed out` | Nobody filled the popup, or auth failed. | Ask the user to retry; add `-v` for ssh diagnostics. |
+| Login: `rejected the OTP`, `rejected the password`, `denied the login` | The server refused what the user typed. | Tell the user the reason and ask them to retry. |
+| Login: `does not answer`, `host name … was not found` | No connection: the user is not on a network the cluster trusts, or the cluster is down. | Ask the user to connect to a trusted network; if they are on one, try again later. |
+| Login: `is down`, `did not reject your login, but closed the connection`, `did not finish the login` | The cluster probably has a problem. | Tell the user; try again later. |
 | `No display for the login dialog` | No GUI available for the popup. | Ask the user to run plain `ctun -t <cluster> login` in a terminal. |
 | `hostkey`: `DIFFERENT from the pinned key`, or login: `Host key verification failed` | The server presents another key than the pinned one: re-keyed, or someone in between. | Stop. Tell the user; only they re-pin, after checking the published fingerprint. |
 | `hostkey --pin --expect`: exit 14, `host_key_mismatch` | The server presents another key than the published fingerprint. | Stop. Tell the user; don't pin it some other way. |
 | exit 15, `wsl_setup_needed` | Windows only: WSL or the `ctun` in WSL is missing, or the config is still on Windows. | Show the user the message; they run the command it names. Don't work around it. |
 | `note`: `… single-string description, which can't take notes` | The config predates note lists. | Tell the user; `ctun config --migrate` converts it, and that's their call. |
 
-## Windows (experimental)
+## Windows
 
 On Windows, `ctun` runs inside WSL 2, with one config for both sides; every command
 works the same. Differences that matter to you:
