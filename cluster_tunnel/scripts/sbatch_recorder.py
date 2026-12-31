@@ -6,7 +6,7 @@ For a workflow manager (jobflow-remote, FireWorks, Snakemake, ...) that calls
 Installed next to ``records.sh``, behind a shim named ``sbatch`` early on the
 manager's PATH (see the skill's reference.md):
 
-    sbatch_recorder.py --sbatch /usr/bin/sbatch --project P [--repo R] -- <sbatch args>
+    sbatch_recorder.py --sbatch /usr/bin/sbatch --project P [--note N] [--repo R] -- <sbatch args>
 
 sbatch's output and exit code pass through unchanged, so the manager parses them
 as before. A record that cannot be stored costs a warning on stderr, never the
@@ -38,6 +38,7 @@ def parse_args(argv):
     parser = argparse.ArgumentParser(description="Run sbatch and store a ctun job record per job.")
     parser.add_argument("--sbatch", required=True, help="The real sbatch.")
     parser.add_argument("--project", required=True, help="The project of every record.")
+    parser.add_argument("--note", help="The note of every record, unconfirmed until a person reviews it.")
     parser.add_argument("--repo", help="The git repo of the code; by default the job's working directory.")
     parser.add_argument("sbatch_args", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
@@ -88,7 +89,7 @@ def parse_facts(output):
     }
 
 
-def build_record(job_id, facts, project, command):
+def build_record(job_id, facts, project, note, command):
     """A record of ``job_id`` with the same fields as records.build writes."""
     return {
         "schema_version": SCHEMA_VERSION,
@@ -96,7 +97,7 @@ def build_record(job_id, facts, project, command):
         "job_id": job_id,
         "job_name": facts["job_name"],
         "project": project,
-        "note": None,
+        "note": note or None,
         "note_confirmed": False,
         "submitted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "submitted_from": socket.gethostname(),
@@ -106,7 +107,7 @@ def build_record(job_id, facts, project, command):
     }
 
 
-def store_record(job_id, cluster, project, repo, command):
+def store_record(job_id, cluster, project, note, repo, command):
     """Collect the facts of ``job_id`` and store its record; raise RuntimeError if that fails.
 
     ``cluster`` is the cluster sbatch named for the job (after -M), or empty. The job
@@ -115,7 +116,7 @@ def store_record(job_id, cluster, project, repo, command):
     facts = parse_facts(records_sh("facts", job_id, repo or ""))
     if cluster and cluster != facts["slurm_cluster"]:
         raise RuntimeError("it went to cluster {}, not to {}".format(cluster, facts["slurm_cluster"] or "this one"))
-    record = build_record(job_id, facts, project, command)
+    record = build_record(job_id, facts, project, note, command)
     payload = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
     records_sh("write", job_id, base64.b64encode(payload.encode("utf-8")).decode("ascii"))
 
@@ -130,7 +131,7 @@ def main(argv):
     sys.stderr.flush()
     for job_id, cluster in SUBMITTED.findall(submitted.stdout.decode("utf-8", errors="replace")):
         try:
-            store_record(job_id, cluster, args.project, args.repo, ["sbatch"] + args.sbatch_args)
+            store_record(job_id, cluster, args.project, args.note, args.repo, ["sbatch"] + args.sbatch_args)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
             sys.stderr.write("ctun: no record for job {}: {}\n".format(job_id, error))
     return submitted.returncode
