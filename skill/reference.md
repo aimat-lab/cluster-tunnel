@@ -345,7 +345,8 @@ calls `sbatch` itself, so its jobs get no record and show as Unassigned.
 `sbatch_recorder.py`, shipped next to `records.sh` in the package's `scripts/`,
 fixes that: behind a shim named `sbatch` on the manager's PATH, it runs the real
 `sbatch`, passes its output and exit code through unchanged, and stores a record
-for each job: the given project, no note, and the facts of `records.sh facts`.
+for each job: the given project, the `--note` if there is one, and the facts of
+`records.sh facts`. The note is unconfirmed, and its references are not checked.
 `--repo` names the git repo of the code, for a manager whose jobs run in a
 folder of their own. A record it cannot store costs a warning on stderr, never
 the submission. It reads the job from either output of `sbatch`, `Submitted batch

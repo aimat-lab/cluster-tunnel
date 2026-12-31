@@ -25,7 +25,9 @@ def _sbatch_printing(output: str) -> str:
 _FAILING_SBATCH = "#!/bin/sh\necho 'sbatch: error: invalid partition' >&2\nexit 1\n"
 
 
-def _record(tmp_path: Path, sbatch_body: str, *sbatch_args: str) -> subprocess.CompletedProcess:
+def _record(
+    tmp_path: Path, sbatch_body: str, *sbatch_args: str, options: tuple[str, ...] = ()
+) -> subprocess.CompletedProcess:
     binp = _fake_tools(tmp_path, workdir=str(tmp_path))
     sbatch = tmp_path / "real_sbatch"
     sbatch.write_text(sbatch_body, encoding="utf-8", newline="\n")
@@ -33,7 +35,7 @@ def _record(tmp_path: Path, sbatch_body: str, *sbatch_args: str) -> subprocess.C
     env = dict(os.environ, PATH=f"{binp}{os.pathsep}{os.environ['PATH']}", HOME=str(tmp_path / "home"))
     return subprocess.run(
         [sys.executable, str(SCRIPTS / "sbatch_recorder.py"), "--sbatch", str(sbatch),
-         "--project", "dft/benchmark", "--", *(sbatch_args or ("job.sh",))],
+         "--project", "dft/benchmark", *options, "--", *(sbatch_args or ("job.sh",))],
         capture_output=True, text=True, encoding="utf-8", env=env,
     )
 
@@ -50,8 +52,17 @@ def test_sbatch_output_passes_through_and_the_job_gets_a_record(tmp_path: Path) 
     record = JobRecord.from_json(_stored(tmp_path).read_text(encoding="utf-8"))
     assert record.schema_version == SCHEMA_VERSION
     assert (record.project, record.job_name, record.slurm_cluster) == ("dft/benchmark", "train job", "haic")
+    assert record.note is None
     assert record.command == ["sbatch", "job.sh"]
     assert set(json.loads(_stored(tmp_path).read_text(encoding="utf-8"))) == set(record.as_dict())
+
+
+@pytest.mark.parametrize("note, stored", [("NiO, relaxed: U 5.17 eV", "NiO, relaxed: U 5.17 eV"), ("", None)])
+def test_the_note_is_stored_unconfirmed(tmp_path: Path, note: str, stored: str | None) -> None:
+    result = _record(tmp_path, _sbatch_printing("Submitted batch job 4711"), options=("--note", note))
+    assert result.stderr == "args: job.sh\n"  # sbatch does not get the note
+    record = JobRecord.from_json(_stored(tmp_path).read_text(encoding="utf-8"))
+    assert (record.note, record.note_confirmed) == (stored, False)
 
 
 @pytest.mark.parametrize(
